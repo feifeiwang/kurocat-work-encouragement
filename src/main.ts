@@ -21,7 +21,20 @@ import {
 } from './keyboardLayout';
 import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
 import {
+  DEFAULT_WORK_INCOME_SETTINGS,
+  calculateWorkIncome,
+  formatDuration,
+  formatMoney,
+  formatQuantity,
+  getPurchaseQuantity,
+  normalizeWorkIncomeSettings,
+  pickPurchaseItem,
+  type PurchaseItem,
+  type WorkIncomeSettings,
+} from './workIncome';
+import {
   applyDomTranslations,
+  getActiveLocale,
   isMacPlatform,
   isWindowsPlatform,
   localizeBreedName,
@@ -63,6 +76,7 @@ interface AppSettings {
   headphoneMode?: HeadphoneMode;
   fpsCap?: number;
   language?: string;
+  workIncome?: WorkIncomeSettings;
 }
 
 type InputEvent =
@@ -120,7 +134,7 @@ function saveDismissedVersion(version: string): void {
   }
 }
 
-let appVersion = '5.1.3';
+let appVersion = '5.1.3-work.1';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
@@ -168,6 +182,7 @@ let settings: AppSettings = {
   headphoneMode: 'off',
   fpsCap: 0,
   language: 'auto',
+  workIncome: { ...DEFAULT_WORK_INCOME_SETTINGS },
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -215,6 +230,11 @@ let isWin7Ulw = false;
 let active3d = false;
 let privacyActive = false;
 let gameActive = false;
+let lastPetHover = false;
+let incomeBubbleVisible = false;
+let incomeBubbleTimer: number | null = null;
+let incomePurchaseItem: PurchaseItem | null = null;
+const INCOME_PREVIEW_MODE = new URLSearchParams(window.location.search).get('incomePreview') === '1';
 
 const agentCompanion = new AgentCompanionController({
   bubbleEl: agentBubbleEl,
@@ -224,6 +244,90 @@ const agentCompanion = new AgentCompanionController({
 });
 
 window.addEventListener('resize', () => engine3d?.resize());
+
+function renderIncomeBubble(): void {
+  if (!incomeBubbleVisible) return;
+  const bubble = document.getElementById('income-bubble');
+  if (!bubble) return;
+  const locale = getActiveLocale();
+  const snapshot = calculateWorkIncome(normalizeWorkIncomeSettings(settings.workIncome));
+  bubble.dataset.state = snapshot.status;
+
+  const status = document.getElementById('income-status');
+  const countdownLabel = document.getElementById('income-countdown-label');
+  const countdown = document.getElementById('income-countdown');
+  const earned = document.getElementById('income-earned');
+  const rate = document.getElementById('income-rate');
+  const itemName = document.getElementById('income-item-name');
+  const itemPrice = document.getElementById('income-item-price');
+
+  if (status) {
+    status.textContent =
+      snapshot.status === 'before'
+        ? t('income.before')
+        : snapshot.status === 'after'
+          ? t('income.after')
+          : snapshot.status === 'invalid'
+            ? t('income.invalid')
+            : t('income.working');
+  }
+  if (countdownLabel) {
+    countdownLabel.textContent =
+      snapshot.status === 'before'
+        ? t('income.until_start')
+        : snapshot.status === 'after'
+          ? t('income.off_done')
+          : t('income.until_off');
+  }
+  if (countdown) countdown.textContent = formatDuration(snapshot.remainingSeconds);
+  if (earned) earned.textContent = formatMoney(snapshot.earned, locale);
+  if (rate) rate.textContent = t('income.hourly_rate', { amount: formatMoney(snapshot.rates.hourlyPay, locale) });
+
+  const item = incomePurchaseItem ?? pickPurchaseItem(snapshot.earned);
+  incomePurchaseItem = item;
+  if (itemName) {
+    const quantity = formatQuantity(getPurchaseQuantity(snapshot.earned, item), locale);
+    itemName.textContent = t('income.purchase', {
+      quantity,
+      unit: t(item.unitKey),
+      item: t(item.nameKey),
+    });
+  }
+  if (itemPrice) {
+    const reference = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: 'CNY',
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(item.price);
+    itemPrice.textContent = t('income.reference_price', { price: reference });
+  }
+}
+
+function setIncomeBubbleVisible(visible: boolean): void {
+  const enabled = normalizeWorkIncomeSettings(settings.workIncome).enabled;
+  const next = visible && enabled && !isWin7Ulw;
+  if (next === incomeBubbleVisible) return;
+  incomeBubbleVisible = next;
+  const bubble = document.getElementById('income-bubble');
+  bubble?.classList.toggle('hidden', !next);
+  engine.setIncomeHoverMode(next);
+  engine3d?.setIncomeHoverMode(next);
+  catAudio.setPurrIntensity(0);
+
+  if (incomeBubbleTimer !== null) {
+    window.clearInterval(incomeBubbleTimer);
+    incomeBubbleTimer = null;
+  }
+  if (next) {
+    incomePurchaseItem = pickPurchaseItem(calculateWorkIncome(settings.workIncome).earned);
+    renderIncomeBubble();
+    incomeBubbleTimer = window.setInterval(renderIncomeBubble, 1000);
+  } else {
+    incomePurchaseItem = null;
+  }
+}
 
 function bindCanvas3dListeners(el: HTMLCanvasElement): void {
   if (canvas3dMouseDownListener) {
@@ -366,6 +470,7 @@ function syncEngine3DState(): void {
   engine3d.setKeyboardConfig(kbLayout, kbOrient);
   engine3d.setTailKeyConfig(tailMode, tailIds);
   engine3d.setPrivacyMode(privacyActive);
+  engine3d.setIncomeHoverMode(incomeBubbleVisible);
   engine3d.setFpsCap(settings.fpsCap === 30 ? 30 : 0);
   engine3d.setPeekEdge(engine.getPeekEdge());
   engine3d.resize();
@@ -1120,6 +1225,16 @@ async function triggerManualUpdateCheck(): Promise<void> {
 async function bootstrap(): Promise<void> {
   engine.start();
 
+  // Browser-only visual preview for the income bubble; native commands and events
+  // are intentionally skipped because this mode never runs inside Tauri.
+  if (INCOME_PREVIEW_MODE) {
+    settings.renderMode = '2d';
+    syncMenuUI();
+    applyPetOpacity(settings.opacity);
+    setIncomeBubbleVisible(true);
+    return;
+  }
+
   // Hide Windows-only desktop shortcut button on macOS
   if (/Mac/i.test(navigator.platform) || /Macintosh/i.test(navigator.userAgent)) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
@@ -1279,6 +1394,8 @@ async function bootstrap(): Promise<void> {
     }
     lastKnownLockState = settings.clickThroughLocked;
     syncMenuUI();
+    setIncomeBubbleVisible(lastPetHover && normalizeWorkIncomeSettings(settings.workIncome).enabled);
+    if (incomeBubbleVisible) renderIncomeBubble();
     if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
       if (settings.clickThroughLocked) {
         showUpdateToast(formatLockedToastText(false), {
@@ -1523,20 +1640,25 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  let lastPetHover = false;
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
     if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
     else engine.onWindowCursor(c.relX, c.relY, c.overCat);
     const interactive = !settings.clickThroughLocked || altOverride;
-    const petHover = c.overCat && interactive;
+    const petHover = (c.overCat || INCOME_PREVIEW_MODE) && interactive;
     if (petHover !== lastPetHover) {
       lastPetHover = petHover;
       canvas.classList.toggle('pet-hover', petHover);
       canvas3d.classList.toggle('pet-hover', petHover);
     }
+    setIncomeBubbleVisible(petHover);
   });
+
+  if (INCOME_PREVIEW_MODE) {
+    lastPetHover = true;
+    setIncomeBubbleVisible(true);
+  }
 
   canvas.addEventListener('mousemove', (e) => {
     if (!tailPickerOpen) return;
@@ -1921,6 +2043,7 @@ async function bootstrap(): Promise<void> {
     const useWin7Ulw = await invoke<boolean>('is_win7_ulw_mode');
     if (useWin7Ulw) {
       isWin7Ulw = true;
+      setIncomeBubbleVisible(false);
       applyPetOpacity(settings.opacity);
       activateRenderEngine();
       document.documentElement.classList.add('win7-ulw-mode');

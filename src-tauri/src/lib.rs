@@ -942,6 +942,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.language = config::normalize_language(&patch.language);
+    patch.work_income = config::normalize_work_income(patch.work_income);
 
     let (
         prev_autostart,
@@ -5206,9 +5207,9 @@ static WINDOWS_SINGLE_INSTANCE_MUTEX: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(windows)]
-const WIN_SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\KuroCat.SingleInstance.Mutex";
+const WIN_SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\KuroCatWork.SingleInstance.Mutex";
 #[cfg(windows)]
-const WIN_SINGLE_INSTANCE_WAKE_EVENT: &str = "Local\\KuroCat.ShowExisting.Event";
+const WIN_SINGLE_INSTANCE_WAKE_EVENT: &str = "Local\\KuroCatWork.ShowExisting.Event";
 
 #[cfg(windows)]
 fn win_try_acquire_named_mutex(name: &str) -> Result<usize, bool> {

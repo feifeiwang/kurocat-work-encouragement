@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KuroCat Menu</title>
+    <title>KuroCat 打工鼓励版</title>
   </head>
   <body class="menu-window-body">
     <div id="context-menu" class="context-menu floating-side-menu tab-menu-layout scheme-a-menu">
@@ -293,6 +293,57 @@
               <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
             </button>
           </section>
+
+          <!-- Card 3: Work Encouragement -->
+          <section class="menu-card income-settings-card">
+            <div class="card-head">
+              <span class="card-title" data-i18n="menu.section_income">打工鼓励</span>
+              <span class="card-chip" data-i18n="menu.income_badge">悬停猫咪显示</span>
+            </div>
+
+            <button class="toggle-row" data-action="toggle-income" type="button" role="switch" aria-checked="true" id="sw-income">
+              <span class="toggle-label" data-i18n="menu.toggle_income">实时收益气泡（替代撸猫）</span>
+              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+
+            <form class="income-settings-body" id="income-settings-form">
+              <div class="income-field-grid">
+                <label class="income-field income-field-wide">
+                  <span class="income-field-label" data-i18n="menu.income_salary">月薪（元）</span>
+                  <span class="income-input-wrap">
+                    <span aria-hidden="true">¥</span>
+                    <input class="income-input" id="income-salary" name="monthlySalary" type="number" min="0" max="1000000000" step="0.01" inputmode="decimal" required />
+                  </span>
+                </label>
+                <label class="income-field">
+                  <span class="income-field-label" data-i18n="menu.income_work_days">每月工作天数</span>
+                  <span class="income-input-wrap">
+                    <input class="income-input" id="income-work-days" name="monthlyWorkDays" type="number" min="1" max="31" step="1" inputmode="numeric" required />
+                  </span>
+                </label>
+                <label class="income-field">
+                  <span class="income-field-label" data-i18n="menu.income_work_hours">每天工作小时</span>
+                  <span class="income-input-wrap">
+                    <input class="income-input" id="income-work-hours" name="dailyWorkHours" type="number" min="0.5" max="24" step="0.5" inputmode="decimal" required />
+                  </span>
+                </label>
+                <label class="income-field">
+                  <span class="income-field-label" data-i18n="menu.income_start_time">上班时间</span>
+                  <span class="income-input-wrap">
+                    <input class="income-input" id="income-start-time" name="workStartTime" type="time" step="60" required />
+                  </span>
+                </label>
+                <label class="income-field">
+                  <span class="income-field-label" data-i18n="menu.income_end_time">下班时间</span>
+                  <span class="income-input-wrap">
+                    <input class="income-input" id="income-end-time" name="workEndTime" type="time" step="60" required />
+                  </span>
+                </label>
+              </div>
+              <div class="income-summary" id="income-summary"></div>
+              <div class="income-form-hint" id="income-form-hint" data-i18n="menu.income_hint">日收入封顶为月薪 ÷ 工作天数；工时按秒累计，支持跨夜班。</div>
+            </form>
+          </section>
         </div>
 
         <!-- Tab 3: System, AI/MCP & OBS -->
@@ -473,7 +524,7 @@
       <!-- Fixed Bottom Footer -->
       <div class="tab-footer">
         <button class="footer-btn" data-action="check-update" id="btn-check-update" type="button">
-          <span id="update-hint">检查更新 v5.1.3</span>
+          <span id="update-hint">检查更新 v5.1.3-work.1</span>
         </button>
         <button class="footer-btn danger" data-action="quit" data-i18n="menu.quit" type="button">退出</button>
       </div>

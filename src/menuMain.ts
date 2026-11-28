@@ -5,7 +5,16 @@ import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from
 import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import {
+  DEFAULT_WORK_INCOME_SETTINGS,
+  formatMoney,
+  getWorkIncomeRates,
+  getWorkIncomeValidationError,
+  normalizeWorkIncomeSettings,
+  type WorkIncomeSettings,
+} from './workIncome';
+import {
   applyDomTranslations,
+  getActiveLocale,
   isMacPlatform,
   localizeBreedName,
   normalizeLanguageSetting,
@@ -43,6 +52,7 @@ interface AppSettings {
   headphoneMode?: 'auto' | 'on' | 'off';
   fpsCap?: number;
   language?: string;
+  workIncome?: WorkIncomeSettings;
 }
 
 interface UpdateInfo {
@@ -102,13 +112,14 @@ let settings: AppSettings = {
   headphoneMode: 'off',
   fpsCap: 0,
   language: 'auto',
+  workIncome: { ...DEFAULT_WORK_INCOME_SETTINGS },
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 let resolvedBackendLocale: string | null = null;
 let sliderDragging = false;
 let opacitySliderDragging = false;
-let currentAppVersion = '5.1.3';
+let currentAppVersion = '5.1.3-work.1';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let activeTab: MenuTabId = 'appearance';
@@ -126,6 +137,14 @@ const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanEl
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
 const btnOpenTailPickerEl = document.getElementById('btn-open-tail-picker') as HTMLButtonElement | null;
 const langSelectEl = document.getElementById('lang-select') as HTMLSelectElement | null;
+const incomeFormEl = document.getElementById('income-settings-form') as HTMLFormElement | null;
+const incomeSalaryEl = document.getElementById('income-salary') as HTMLInputElement | null;
+const incomeWorkDaysEl = document.getElementById('income-work-days') as HTMLInputElement | null;
+const incomeWorkHoursEl = document.getElementById('income-work-hours') as HTMLInputElement | null;
+const incomeStartTimeEl = document.getElementById('income-start-time') as HTMLInputElement | null;
+const incomeEndTimeEl = document.getElementById('income-end-time') as HTMLInputElement | null;
+const incomeSummaryEl = document.getElementById('income-summary') as HTMLDivElement | null;
+const incomeFormHintEl = document.getElementById('income-form-hint') as HTMLDivElement | null;
 const btnHeaderAdminEl = document.getElementById('btn-header-admin') as HTMLButtonElement | null;
 const btnRestartAdminEl = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
 const adminRestartLabelEl = document.getElementById('admin-restart-label') as HTMLSpanElement | null;
@@ -222,6 +241,58 @@ function updateOpacitySliderVisual(opacityVal: number | undefined): void {
   }
 }
 
+function readIncomeSettingsForm(): WorkIncomeSettings {
+  return {
+    enabled: settings.workIncome?.enabled ?? DEFAULT_WORK_INCOME_SETTINGS.enabled,
+    monthlySalary: Number(incomeSalaryEl?.value ?? DEFAULT_WORK_INCOME_SETTINGS.monthlySalary),
+    monthlyWorkDays: Number(incomeWorkDaysEl?.value ?? DEFAULT_WORK_INCOME_SETTINGS.monthlyWorkDays),
+    dailyWorkHours: Number(incomeWorkHoursEl?.value ?? DEFAULT_WORK_INCOME_SETTINGS.dailyWorkHours),
+    workStartTime: incomeStartTimeEl?.value || DEFAULT_WORK_INCOME_SETTINGS.workStartTime,
+    workEndTime: incomeEndTimeEl?.value || DEFAULT_WORK_INCOME_SETTINGS.workEndTime,
+  };
+}
+
+function syncIncomeSettingsUI(): void {
+  const income = normalizeWorkIncomeSettings(settings.workIncome);
+  setToggleSwitch('sw-income', income.enabled);
+  incomeFormEl?.classList.toggle('hidden', !income.enabled);
+  if (incomeSalaryEl) incomeSalaryEl.value = String(income.monthlySalary);
+  if (incomeWorkDaysEl) incomeWorkDaysEl.value = String(income.monthlyWorkDays);
+  if (incomeWorkHoursEl) incomeWorkHoursEl.value = String(income.dailyWorkHours);
+  if (incomeStartTimeEl) incomeStartTimeEl.value = income.workStartTime;
+  if (incomeEndTimeEl) incomeEndTimeEl.value = income.workEndTime;
+  const rates = getWorkIncomeRates(income);
+  const locale = getActiveLocale();
+  if (incomeSummaryEl) {
+    incomeSummaryEl.textContent = t('menu.income_summary', {
+      daily: formatMoney(rates.dailyPay, locale),
+      hourly: formatMoney(rates.hourlyPay, locale),
+    });
+  }
+  if (incomeFormHintEl) {
+    incomeFormHintEl.textContent = t('menu.income_hint');
+    incomeFormHintEl.classList.remove('error');
+  }
+}
+
+function saveIncomeSettingsForm(): void {
+  if (!incomeFormEl?.reportValidity()) return;
+  const candidate = readIncomeSettingsForm();
+  const error = getWorkIncomeValidationError(candidate);
+  if (error) {
+    if (incomeFormHintEl) {
+      incomeFormHintEl.textContent = t(`menu.income_error_${error}`);
+      incomeFormHintEl.classList.add('error');
+    }
+    return;
+  }
+  if (incomeFormHintEl) {
+    incomeFormHintEl.textContent = t('menu.income_hint');
+    incomeFormHintEl.classList.remove('error');
+  }
+  void applySettingsPatch({ workIncome: candidate });
+}
+
 function renderBreedPills(): void {
   if (!breedPillsEl) return;
   breedPillsEl.innerHTML = '';
@@ -250,6 +321,7 @@ function setToggleSwitch(id: string, on: boolean): void {
 function syncUI(): void {
   setActiveLocale(settings.language, resolvedBackendLocale);
   applyDomTranslations();
+  syncIncomeSettingsUI();
 
   if (lockKbdEl) {
     lockKbdEl.textContent = isMacPlatform() ? 'Option' : 'Alt';
@@ -696,6 +768,11 @@ async function bootstrap(): Promise<void> {
       }
 
       switch (target.dataset.action) {
+        case 'toggle-income': {
+          const current = normalizeWorkIncomeSettings(settings.workIncome);
+          void applySettingsPatch({ workIncome: { ...current, enabled: !current.enabled } });
+          break;
+        }
         case 'toggle-privacy':
           void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
           break;
@@ -793,6 +870,16 @@ async function bootstrap(): Promise<void> {
       }
     });
   });
+
+  if (incomeFormEl) {
+    incomeFormEl.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void initReadyPromise.then(saveIncomeSettingsForm);
+    });
+    incomeFormEl.addEventListener('change', () => {
+      void initReadyPromise.then(saveIncomeSettingsForm);
+    });
+  }
 
   if (langSelectEl) {
     langSelectEl.addEventListener('change', () => {

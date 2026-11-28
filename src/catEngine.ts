@@ -244,6 +244,7 @@ export class KuroCatEngine {
   private vsyncSamples = 0;
   private highRefreshHits = 0;
   private gameActive = false;
+  private incomeHoverMode = false;
   private kbCacheCanvas: HTMLCanvasElement | null = null;
   private kbCacheKey = '';
   private lastActionAt = 0;
@@ -315,6 +316,19 @@ export class KuroCatEngine {
   public setRenderScale(scale: number): void {
     this.renderScale = Math.max(0.2, Math.min(1.5, scale));
     this.wakeAction();
+  }
+
+  public setIncomeHoverMode(enabled: boolean): void {
+    this.incomeHoverMode = enabled;
+    if (enabled) {
+      this.resetPetStrokes();
+      this.petEnergy = 0;
+      this.chinScratchEnergy = 0;
+      this.kneadAmount = 0;
+      this.squintAmount = 0;
+      this.hadHeartyPet = false;
+      catAudio.setPurrIntensity(0);
+    }
   }
 
   public setChromaKeyBg(hex: string | null): void {
@@ -2346,6 +2360,11 @@ export class KuroCatEngine {
     this.cursorRelY = relY;
     this.cursorOverCat = effectiveOverCat;
 
+    if (this.incomeHoverMode) {
+      this.resetPetStrokes();
+      return;
+    }
+
     if (effectiveOverCat && !this.mouseLeftDown && !this.mouseRightDown) {
       const now = performance.now();
       const px = relX * this.logicalW;
@@ -3048,11 +3067,11 @@ export class KuroCatEngine {
 
     this.petEnergy = Math.max(0, this.petEnergy - dt * (this.cursorOverCat ? 0.22 : 1.15));
     this.lastDt = dt;
-    const wantSquint = (this.petEnergy > 0.3 || this.chinAmount > 0.25 || this.kneadAmount > 0.3) && !this.isCross && !scruffWanted ? 1 : 0;
+    const wantSquint = !this.incomeHoverMode && (this.petEnergy > 0.3 || this.chinAmount > 0.25 || this.kneadAmount > 0.3) && !this.isCross && !scruffWanted ? 1 : 0;
     this.squintAmount += (wantSquint - this.squintAmount) * (1 - Math.exp(-12 * dt));
     const wantPrivacy = this.privacyMode ? 1 : 0;
     this.privacyClose += (wantPrivacy - this.privacyClose) * (1 - Math.exp(-14 * dt));
-    if (this.catBreed !== 'dafeiyu' && !this.privacyMode && !scruffWanted) {
+    if (this.catBreed !== 'dafeiyu' && !this.privacyMode && !scruffWanted && !this.incomeHoverMode) {
       if (this.chinAmount > 0.25) {
         catAudio.setPurrIntensity(this.chinAmount, 'chin');
       } else if (this.petEnergy > 0.3 && this.squintAmount > 0.25) {

@@ -3,12 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KuroCat</title>
+    <title>KuroCat 打工鼓励版</title>
   </head>
   <body>
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
     <div id="agent-bubble" class="agent-bubble hidden" role="status" aria-live="polite"></div>
+    <div id="income-bubble" class="income-bubble hidden" role="status" aria-live="off" aria-label="打工鼓励收益气泡">
+      <div class="income-bubble-head">
+        <span class="income-status" id="income-status" data-i18n="income.working">正在打工</span>
+        <span class="income-live-chip" data-i18n="income.live">每秒更新</span>
+      </div>
+      <div class="income-earned-label" data-i18n="income.earned_label">今日已挣</div>
+      <div class="income-earned" id="income-earned">¥0.0000</div>
+      <div class="income-rate" id="income-rate"></div>
+      <div class="income-countdown-row">
+        <span id="income-countdown-label" data-i18n="income.until_off">距下班</span>
+        <strong id="income-countdown">00:00:00</strong>
+      </div>
+      <div class="income-purchase">
+        <span class="income-purchase-label" data-i18n="income.purchase_label">今日收入参考可买</span>
+        <strong id="income-item-name"></strong>
+        <span class="income-item-price" id="income-item-price"></span>
+      </div>
+    </div>
 
     <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
       <span class="update-toast-text" id="update-toast-text">✨ 新版本</span>

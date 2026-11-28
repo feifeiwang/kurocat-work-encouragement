@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -110,6 +110,85 @@ pub fn normalize_fps_cap(raw: u16) -> u16 {
 
 pub fn default_language() -> String {
     "auto".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WorkIncomeSettings {
+    pub enabled: bool,
+    pub monthly_salary: f64,
+    pub monthly_work_days: u32,
+    pub daily_work_hours: f64,
+    pub work_start_time: String,
+    pub work_end_time: String,
+}
+
+impl Default for WorkIncomeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            monthly_salary: 10_000.0,
+            monthly_work_days: 22,
+            daily_work_hours: 8.0,
+            work_start_time: "09:00".to_string(),
+            work_end_time: "17:00".to_string(),
+        }
+    }
+}
+
+fn deserialize_work_income<'de, D>(deserializer: D) -> Result<WorkIncomeSettings, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn parse_work_time(raw: &str) -> Option<(u32, u32)> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 5 || bytes[2] != b':' {
+        return None;
+    }
+    let hours = raw.get(0..2)?.parse::<u32>().ok()?;
+    let minutes = raw.get(3..5)?.parse::<u32>().ok()?;
+    if hours <= 23 && minutes <= 59 && bytes[..2].iter().all(u8::is_ascii_digit) && bytes[3..].iter().all(u8::is_ascii_digit) {
+        Some((hours, minutes))
+    } else {
+        None
+    }
+}
+
+pub fn normalize_work_income(mut value: WorkIncomeSettings) -> WorkIncomeSettings {
+    let fallback = WorkIncomeSettings::default();
+    if !value.monthly_salary.is_finite() || !(0.0..=1_000_000_000.0).contains(&value.monthly_salary) {
+        value.monthly_salary = fallback.monthly_salary;
+    }
+    if !(1..=31).contains(&value.monthly_work_days) {
+        value.monthly_work_days = fallback.monthly_work_days;
+    }
+    if !value.daily_work_hours.is_finite() || !(0.0..=24.0).contains(&value.daily_work_hours) || value.daily_work_hours <= 0.0 {
+        value.daily_work_hours = fallback.daily_work_hours;
+    }
+    let start = parse_work_time(&value.work_start_time);
+    let end = parse_work_time(&value.work_end_time);
+    if start.is_none() || end.is_none() || value.work_start_time == value.work_end_time {
+        value.work_start_time = fallback.work_start_time;
+        value.work_end_time = fallback.work_end_time;
+    }
+    if let (Some((sh, sm)), Some((eh, em))) = (
+        parse_work_time(&value.work_start_time),
+        parse_work_time(&value.work_end_time),
+    ) {
+        let start_minutes = sh * 60 + sm;
+        let end_minutes = eh * 60 + em;
+        let duration_minutes = if end_minutes > start_minutes {
+            end_minutes - start_minutes
+        } else {
+            24 * 60 - start_minutes + end_minutes
+        };
+        value.daily_work_hours = value.daily_work_hours.min(duration_minutes as f64 / 60.0);
+    }
+    value
 }
 
 pub fn normalize_language(raw: &str) -> String {
@@ -245,6 +324,8 @@ pub struct AppSettings {
     pub fps_cap: u16,
     #[serde(default = "default_language")]
     pub language: String,
+    #[serde(default, deserialize_with = "deserialize_work_income")]
+    pub work_income: WorkIncomeSettings,
 }
 
 impl Default for AppSettings {
@@ -283,6 +364,7 @@ impl Default for AppSettings {
             headphone_mode: default_headphone_mode(),
             fps_cap: default_fps_cap(),
             language: default_language(),
+            work_income: WorkIncomeSettings::default(),
         }
     }
 }
@@ -293,7 +375,7 @@ pub fn app_data_dir() -> PathBuf {
         let base = std::env::var("APPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
-        base.join("kuro-cat-pet")
+        base.join("kurocat-work")
     }
     #[cfg(target_os = "macos")]
     {
@@ -302,14 +384,14 @@ pub fn app_data_dir() -> PathBuf {
             .unwrap_or_else(|_| PathBuf::from("."));
         home.join("Library")
             .join("Application Support")
-            .join("kuro-cat-pet")
+            .join("kurocat-work")
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let home = std::env::var("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from("."));
-        home.join(".config").join("kuro-cat-pet")
+        home.join(".config").join("kurocat-work")
     }
 }
 
@@ -331,6 +413,7 @@ pub fn load_settings() -> AppSettings {
             parsed.headphone_mode = normalize_headphone_mode(&parsed.headphone_mode);
             parsed.fps_cap = normalize_fps_cap(parsed.fps_cap);
             parsed.language = normalize_language(&parsed.language);
+            parsed.work_income = normalize_work_income(parsed.work_income);
             return parsed;
         }
     }
@@ -599,6 +682,33 @@ mod tests {
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
         assert!(!parsed.typing_sound_enabled);
+    }
+
+    #[test]
+    fn work_income_partial_and_malformed_values_preserve_other_settings() {
+        let base = r#"{
+            "x": 10,
+            "y": 20,
+            "scale": 0.75,
+            "alwaysOnTop": true,
+            "clickThroughLocked": false,
+            "showKeyBubbles": true,
+            "soundEnabled": true,
+            "autostart": false,
+            "workIncome": {"monthlySalary": 12345.67}
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(base).expect("partial income settings should parse");
+        assert_eq!(parsed.scale, 0.75);
+        assert_eq!(parsed.work_income.monthly_salary, 12345.67);
+        assert_eq!(parsed.work_income.monthly_work_days, 22);
+
+        let malformed = base.replace(
+            r#""workIncome": {"monthlySalary": 12345.67}"#,
+            r#""workIncome": {"monthlySalary": "invalid", "monthlyWorkDays": "bad"}"#,
+        );
+        let parsed: AppSettings = serde_json::from_str(&malformed).expect("malformed income settings should fall back");
+        assert_eq!(parsed.scale, 0.75);
+        assert_eq!(parsed.work_income, WorkIncomeSettings::default());
     }
 
     #[test]

@@ -690,32 +690,19 @@ fn fetch_latest_release_json() -> Result<String, String> {
 }
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
-    let raw_json = fetch_latest_release_json()?;
-    let rel: GhRelease = serde_json::from_str(&raw_json)
-        .map_err(|e| format!("解析最新版本信息失败: {}", e))?;
-
-    let latest_clean = rel
-        .tag_name
-        .trim()
-        .trim_start_matches(['v', 'V'])
-        .to_string();
-    let has_update = is_newer_version(&latest_clean, CURRENT_VERSION);
-    let install_kind = detect_install_kind();
-    let asset = select_asset(&rel.assets, install_kind);
-
+    // This is an unofficial modified fork. Never replace it with an upstream build,
+    // which would remove the work-income feature and its local settings support.
     let info = UpdateInfo {
         current_version: CURRENT_VERSION.to_string(),
-        latest_version: latest_clean,
-        has_update,
-        release_url: rel
-            .html_url
-            .unwrap_or_else(|| REPO_RELEASES_PAGE.to_string()),
-        asset_name: asset.map(|a| a.name.clone()),
-        download_url: asset.map(|a| a.browser_download_url.clone()),
-        asset_sha256: asset.and_then(|a| extract_sha256(&a.digest)),
-        asset_size: asset.and_then(|a| a.size),
-        install_kind: install_kind.to_string(),
-        notes_summary: summarize_notes(rel.body.as_deref()),
+        latest_version: CURRENT_VERSION.trim_start_matches(['v', 'V']).to_string(),
+        has_update: false,
+        release_url: REPO_RELEASES_PAGE.to_string(),
+        asset_name: None,
+        download_url: None,
+        asset_sha256: None,
+        asset_size: None,
+        install_kind: detect_install_kind().to_string(),
+        notes_summary: "打工鼓励版不接收原项目自动更新，请从本修改版仓库获取新版本。".to_string(),
     };
     store_cached_update_info(&info);
     Ok(info)
@@ -1294,10 +1281,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires live internet access to GitHub API"]
-    fn live_check_latest_update_uses_native_http() {
-        let info = check_latest_update().expect("native WinHTTP release check should succeed");
-        assert!(!info.latest_version.is_empty());
-        assert!(info.download_url.is_some());
+    fn fork_update_check_never_offers_upstream_install() {
+        let info = check_latest_update().expect("fork update check should succeed");
+        assert_eq!(info.current_version, info.latest_version);
+        assert!(!info.has_update);
+        assert!(info.download_url.is_none());
     }
 }

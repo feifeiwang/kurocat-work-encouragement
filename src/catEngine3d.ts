@@ -593,6 +593,7 @@ function createHeadsetMaterial(
 export class KuroCatEngine3D {
   public showKeyBubbles = true;
   public privacyMode = false;
+  private incomeHoverMode = false;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -2538,6 +2539,19 @@ export class KuroCatEngine3D {
     this.renderScale = clamp(scale, 0.2, 2.0);
   }
 
+  public setIncomeHoverMode(enabled: boolean): void {
+    this.incomeHoverMode = enabled;
+    if (enabled) {
+      this.petting = false;
+      this.petUntil = -100;
+      this.chinUntil = -100;
+      this.kneadAmt = 0;
+      this.squintAmt = 0;
+      this.hadHeartyPet = false;
+      catAudio.setPurrIntensity(0);
+    }
+  }
+
   public onPrivacyTyping(): void {
     if (this.privacyMode) {
       this.sSquash.kick(0.22);
@@ -3027,6 +3041,7 @@ export class KuroCatEngine3D {
       this.cursorActiveAt = this.elapsed;
       this.wakeRendering();
     }
+    if (this.incomeHoverMode) return;
     if (overCat && !this.leftMouseDown && !this.rightMouseDown && delta > 0.006) {
       // Lower face / upper chest rub triggers warm chin scratch; upper head rub triggers classic head petting!
       const isChinZone = relY >= 0.44 && relY <= 0.62 && relX >= 0.36 && relX <= 0.64;
@@ -3482,7 +3497,7 @@ export class KuroCatEngine3D {
         this.petEndedAt = t;
       }
     }
-    const petActive = this.petting && !this.privacyMode && !this.isCross && !scruffWanted;
+    const petActive = !this.incomeHoverMode && this.petting && !this.privacyMode && !this.isCross && !scruffWanted;
 
     // Curious trigger from swift cursor sweep
     this.pointerSamples = this.pointerSamples.filter((s) => t - s.t <= 0.22);
@@ -3665,7 +3680,7 @@ export class KuroCatEngine3D {
     this.groomEarPressR += (targetEarPressR - this.groomEarPressR) * approach(16, dt);
     this.kneadAmt += (targetKnead - this.kneadAmt) * approach(9, dt);
 
-    const anyCozySquint = (petActive || this.chinAmt > 0.25 || this.kneadAmt > 0.30) && !this.privacyMode && !this.isCross && !scruffWanted;
+    const anyCozySquint = !this.incomeHoverMode && (petActive || this.chinAmt > 0.25 || this.kneadAmt > 0.30) && !this.privacyMode && !this.isCross && !scruffWanted;
     this.squintAmt += ((anyCozySquint ? 1 : 0) - this.squintAmt) * approach(12, dt);
 
     // 3) Keyboard & cordless mouse update (smoothly slides away & hides in Edge Peek Mode!)
@@ -3973,7 +3988,7 @@ export class KuroCatEngine3D {
     if (this.blushMat.opacity < 0.004 && blushGoal === 0) this.blushMat.opacity = 0;
     const showBlush = this.blushMat.opacity > 0.004;
 
-    if (!this.privacyMode && !scruffWanted) {
+    if (!this.privacyMode && !scruffWanted && !this.incomeHoverMode) {
       if (this.chinAmt > 0.25) {
         catAudio.setPurrIntensity(this.chinAmt, 'chin');
       } else if (petActive) {
