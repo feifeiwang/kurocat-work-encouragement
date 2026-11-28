@@ -4,6 +4,7 @@
   <p>一只会跟随键鼠的小黑猫，也会陪你记录今天挣到的每一块钱。</p>
   <p>
     <a href="https://github.com/qianyiai/KuroCat">继承自 KuroCat 原项目</a> ·
+    <a href="https://github.com/feifeiwang/kurocat-work-encouragement/releases">下载本修改版</a> ·
     <a href="./LICENSE">MIT License</a> ·
     Tauri v2 + Rust + TypeScript
   </p>
@@ -132,4 +133,4 @@ dumpbin /nologo /imports src-tauri\target\release\KuroCatWork.exe | findstr /i "
 
 KuroCat 原项目还提供 3D/2D 桌宠、键鼠跟随、多种猫咪、透明度设置、OBS 与 MCP 等功能。完整上游说明请查看 [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat)。
 
-本修改版已关闭原项目自动更新，避免上游安装包覆盖本地修改；如需升级，请从本修改版仓库获取源码或发布包。
+本修改版已关闭原项目自动更新，避免上游安装包覆盖本地修改；如需升级，请从[本修改版的发布页](https://github.com/feifeiwang/kurocat-work-encouragement/releases)获取源码或安装包，不要使用上游安装包。
