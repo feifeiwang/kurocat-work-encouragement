@@ -11,6 +11,7 @@ import {
 } from './catEngine';
 import { catAudio } from './audio';
 import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
+import { getIncomeBubbleBottom, getIncomeBubbleTheme } from './incomeBubble';
 import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
@@ -23,7 +24,6 @@ import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
 import {
   DEFAULT_WORK_INCOME_SETTINGS,
   calculateWorkIncome,
-  formatDuration,
   formatMoney,
   formatQuantity,
   getPurchaseQuantity,
@@ -234,7 +234,8 @@ let lastPetHover = false;
 let incomeBubbleVisible = false;
 let incomeBubbleTimer: number | null = null;
 let incomePurchaseItem: PurchaseItem | null = null;
-const INCOME_PREVIEW_MODE = new URLSearchParams(window.location.search).get('incomePreview') === '1';
+const INCOME_PREVIEW_PARAMS = new URLSearchParams(window.location.search);
+const INCOME_PREVIEW_MODE = INCOME_PREVIEW_PARAMS.get('incomePreview') === '1';
 
 const agentCompanion = new AgentCompanionController({
   bubbleEl: agentBubbleEl,
@@ -243,7 +244,34 @@ const agentCompanion = new AgentCompanionController({
   allowSound: () => settings.soundEnabled !== false,
 });
 
-window.addEventListener('resize', () => engine3d?.resize());
+window.addEventListener('resize', () => {
+  engine3d?.resize();
+  layoutIncomeBubble();
+});
+
+function applyIncomeBubbleTheme(cat?: CatSkinConfig | null): void {
+  const bubble = document.getElementById('income-bubble');
+  if (!bubble) return;
+  const theme = getIncomeBubbleTheme(cat);
+  bubble.style.setProperty('--income-surface', theme.surface);
+  bubble.style.setProperty('--income-border', theme.border);
+  bubble.style.setProperty('--income-text', theme.text);
+  bubble.style.setProperty('--income-muted', theme.muted);
+  bubble.style.setProperty('--income-accent', theme.accent);
+  bubble.style.setProperty('--income-shadow', theme.shadow);
+}
+
+function layoutIncomeBubble(): void {
+  if (!incomeBubbleVisible) return;
+  const bubble = document.getElementById('income-bubble');
+  if (!bubble) return;
+  bubble.style.maxWidth = `${Math.max(1, window.innerWidth - 8)}px`;
+  bubble.style.maxHeight = `${Math.max(1, window.innerHeight - 8)}px`;
+  const naturalHeight = Math.max(1, bubble.offsetHeight);
+  const fit = Math.min(1, (window.innerHeight - 8) / naturalHeight);
+  bubble.style.setProperty('--income-fit', String(fit));
+  bubble.style.bottom = `${getIncomeBubbleBottom(window.innerHeight, naturalHeight * fit)}px`;
+}
 
 function renderIncomeBubble(): void {
   if (!incomeBubbleVisible) return;
@@ -253,35 +281,9 @@ function renderIncomeBubble(): void {
   const snapshot = calculateWorkIncome(normalizeWorkIncomeSettings(settings.workIncome));
   bubble.dataset.state = snapshot.status;
 
-  const status = document.getElementById('income-status');
-  const countdownLabel = document.getElementById('income-countdown-label');
-  const countdown = document.getElementById('income-countdown');
   const earned = document.getElementById('income-earned');
-  const rate = document.getElementById('income-rate');
   const itemName = document.getElementById('income-item-name');
-  const itemPrice = document.getElementById('income-item-price');
-
-  if (status) {
-    status.textContent =
-      snapshot.status === 'before'
-        ? t('income.before')
-        : snapshot.status === 'after'
-          ? t('income.after')
-          : snapshot.status === 'invalid'
-            ? t('income.invalid')
-            : t('income.working');
-  }
-  if (countdownLabel) {
-    countdownLabel.textContent =
-      snapshot.status === 'before'
-        ? t('income.until_start')
-        : snapshot.status === 'after'
-          ? t('income.off_done')
-          : t('income.until_off');
-  }
-  if (countdown) countdown.textContent = formatDuration(snapshot.remainingSeconds);
   if (earned) earned.textContent = formatMoney(snapshot.earned, locale);
-  if (rate) rate.textContent = t('income.hourly_rate', { amount: formatMoney(snapshot.rates.hourlyPay, locale) });
 
   const item = incomePurchaseItem ?? pickPurchaseItem(snapshot.earned);
   incomePurchaseItem = item;
@@ -293,16 +295,7 @@ function renderIncomeBubble(): void {
       item: t(item.nameKey),
     });
   }
-  if (itemPrice) {
-    const reference = new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: 'CNY',
-      currencyDisplay: 'narrowSymbol',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(item.price);
-    itemPrice.textContent = t('income.reference_price', { price: reference });
-  }
+  layoutIncomeBubble();
 }
 
 function setIncomeBubbleVisible(visible: boolean): void {
@@ -695,6 +688,7 @@ function syncMenuUI(): void {
   }
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
   renderBreedPills();
+  applyIncomeBubbleTheme(activeCat);
 
   const renderMode: DesktopRenderMode = settings.renderMode === '2d' ? '2d' : '3d';
   const collarColor: CollarColorId =
@@ -752,6 +746,7 @@ function syncMenuUI(): void {
   engine3d?.setFpsCap(fpsCapNum);
   if (!sliderDragging) {
     engine.setRenderScale(settings.scale);
+    layoutIncomeBubble();
   }
   catAudio.setEnabled(settings.soundEnabled);
   catAudio.setTypingSoundEnabled(Boolean(settings.typingSoundEnabled));
@@ -1228,6 +1223,14 @@ async function bootstrap(): Promise<void> {
   // Browser-only visual preview for the income bubble; native commands and events
   // are intentionally skipped because this mode never runs inside Tauri.
   if (INCOME_PREVIEW_MODE) {
+    const previewCat = INCOME_PREVIEW_PARAMS.get('cat');
+    if (DEFAULT_BUILTIN_CATS.some((cat) => cat.id === previewCat)) {
+      settings.catBreed = previewCat!;
+    }
+    const previewScale = Number(INCOME_PREVIEW_PARAMS.get('scale'));
+    if (Number.isFinite(previewScale) && previewScale >= 0.2 && previewScale <= 1.5) {
+      settings.scale = previewScale;
+    }
     settings.renderMode = '2d';
     syncMenuUI();
     applyPetOpacity(settings.opacity);
@@ -1331,6 +1334,7 @@ async function bootstrap(): Promise<void> {
       const nextScale = Math.max(0.2, Math.min(1.5, Number(scaleSliderEl.value) / 100));
       updateScaleSliderVisual(nextScale);
       engine.setRenderScale(nextScale);
+      layoutIncomeBubble();
     });
     const commitSliderScale = () => {
       sliderDragging = false;
@@ -1426,6 +1430,7 @@ async function bootstrap(): Promise<void> {
   await listen<number>('kuro-scale-preview', (ev) => {
     if (typeof ev.payload === 'number' && Number.isFinite(ev.payload)) {
       engine.setRenderScale(Math.max(0.2, Math.min(1.5, ev.payload)));
+      layoutIncomeBubble();
     }
   });
 

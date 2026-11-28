@@ -1044,22 +1044,31 @@ html.win7-ulw-mode .floating-side-menu {
   }
 }
 
-/* Work encouragement bubble: same dark glass, lime accent and Segoe UI as the pet menu. */
+/* Compact work encouragement bubble, tinted from the active cat's skin. */
 .income-bubble {
+  --income-surface: rgba(20, 22, 28, 0.96);
+  --income-border: rgba(210, 242, 68, 0.68);
+  --income-text: #f5f8ed;
+  --income-muted: #aeb6c4;
+  --income-accent: #d2f244;
+  --income-shadow: 0 5px 16px rgba(0, 0, 0, 0.36);
+  --income-fit: 1;
   position: fixed;
   left: 50%;
   bottom: 54%;
-  width: 236px;
-  max-width: calc(100vw - 16px);
-  padding: 9px 11px 10px;
-  border-radius: 13px;
-  background: rgba(20, 22, 28, 0.94);
-  border: 1px solid rgba(200, 245, 56, 0.58);
-  color: #f2f4f8;
-  box-shadow: 0 7px 22px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(0, 0, 0, 0.12);
+  width: 184px;
+  max-width: calc(100vw - 8px);
+  max-height: calc(100vh - 8px);
+  padding: clamp(3px, 0.9vw, 7px) clamp(4px, 1.2vw, 9px);
+  border-radius: clamp(6px, 1.8vw, 10px);
+  background: var(--income-surface);
+  border: 1px solid var(--income-border);
+  color: var(--income-text);
+  box-shadow: var(--income-shadow);
   pointer-events: none;
   z-index: 46;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(var(--income-fit));
+  transform-origin: bottom center;
   animation: incomeBubbleIn 0.18s ease-out;
   font-variant-numeric: tabular-nums;
 }
@@ -1073,116 +1082,56 @@ html.win7-ulw-mode .income-bubble {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: -6px;
-  width: 10px;
-  height: 10px;
-  background: rgba(20, 22, 28, 0.94);
-  border-right: 1px solid rgba(200, 245, 56, 0.58);
-  border-bottom: 1px solid rgba(200, 245, 56, 0.58);
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  background: var(--income-surface);
+  border-right: 1px solid var(--income-border);
+  border-bottom: 1px solid var(--income-border);
   transform: translateX(-50%) rotate(45deg);
 }
 
-.income-bubble[data-state='before'] {
-  border-color: rgba(114, 196, 255, 0.68);
-}
-
-.income-bubble[data-state='before']::after {
-  border-color: rgba(114, 196, 255, 0.68);
-}
-
-.income-bubble[data-state='after'] {
-  border-color: rgba(110, 231, 154, 0.68);
-}
-
-.income-bubble[data-state='after']::after {
-  border-color: rgba(110, 231, 154, 0.68);
-}
-
-.income-bubble-head,
-.income-countdown-row {
+.income-earned-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-}
-
-.income-status {
-  color: #c8f538;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-}
-
-.income-bubble[data-state='before'] .income-status {
-  color: #9ed8ff;
-}
-
-.income-bubble[data-state='after'] .income-status {
-  color: #8ceeb0;
-}
-
-.income-live-chip {
-  padding: 1px 5px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.055);
-  color: #aeb6c4;
-  font-size: 9px;
-  font-weight: 600;
+  gap: clamp(3px, 1vw, 7px);
+  white-space: nowrap;
 }
 
 .income-earned-label {
-  margin-top: 6px;
-  color: #9ca3af;
-  font-size: 10px;
+  color: var(--income-muted);
+  font-size: clamp(7px, 2.7vw, 10px);
+  font-weight: 500;
 }
 
 .income-earned {
-  margin-top: 1px;
-  color: #f5f8ed;
-  font-size: 23px;
+  color: var(--income-text);
+  font-size: clamp(7px, 3.2vw, 14px);
   font-weight: 750;
-  line-height: 1.15;
-  letter-spacing: 0.2px;
-}
-
-.income-rate {
-  margin-top: 2px;
-  color: #9ca3af;
-  font-size: 9.5px;
-}
-
-.income-countdown-row {
-  margin-top: 7px;
-  color: #cbd2dd;
-  font-size: 10.5px;
-}
-
-.income-countdown-row strong {
-  color: #e9ff9b;
-  font-size: 12px;
-  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.1px;
 }
 
 .income-purchase {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 8px;
-  padding-top: 7px;
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  gap: 1px;
+  margin-top: clamp(2px, 0.6vw, 5px);
+  padding-top: clamp(2px, 0.6vw, 5px);
+  border-top: 1px solid color-mix(in srgb, var(--income-muted) 24%, transparent);
 }
 
-.income-purchase-label,
-.income-item-price {
-  color: #8f98a7;
-  font-size: 9px;
+.income-purchase-label {
+  color: var(--income-muted);
+  font-size: clamp(6px, 2.2vw, 8px);
+  line-height: 1.25;
 }
 
 .income-purchase strong {
   overflow: hidden;
-  color: #eef2f7;
-  font-size: 11.5px;
+  color: var(--income-accent);
+  font-size: clamp(7px, 2.8vw, 10px);
   font-weight: 650;
   line-height: 1.3;
   text-overflow: ellipsis;
@@ -1192,11 +1141,9 @@ html.win7-ulw-mode .income-bubble {
 @keyframes incomeBubbleIn {
   from {
     opacity: 0;
-    transform: translate(-50%, 5px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
   }
 }
 
