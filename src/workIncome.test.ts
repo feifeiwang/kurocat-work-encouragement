@@ -12,6 +12,7 @@ import {
   getWorkIncomeValidationError,
   normalizeWorkIncomeSettings,
   pickPurchaseItem,
+  type PurchaseItem,
 } from './workIncome.js';
 
 const at = (time: string) => new Date(`2026-11-28T${time}`);
@@ -65,6 +66,28 @@ test('formatters keep four currency decimals and fractional purchases', () => {
 });
 
 test('random catalogue handles both boundaries', () => {
-  assert.equal(pickPurchaseItem(10, () => 0).id, PURCHASE_CATALOG[0].id);
-  assert.equal(pickPurchaseItem(10, () => 0.999999).id, PURCHASE_CATALOG.at(-1)!.id);
+  assert.equal(pickPurchaseItem(10, () => 0)?.id, PURCHASE_CATALOG[0].id);
+  assert.equal(pickPurchaseItem(10, () => 0.999999)?.id, PURCHASE_CATALOG.at(-1)!.id);
+});
+
+test('random catalogue excludes quantities below 0.2 and above 8', () => {
+  const catalog: PurchaseItem[] = [
+    { id: 'too_many', price: 1, nameKey: 'name', unitKey: 'unit' },
+    { id: 'fit', price: 10, nameKey: 'name', unitKey: 'unit' },
+    { id: 'too_few', price: 100, nameKey: 'name', unitKey: 'unit' },
+  ];
+  assert.equal(pickPurchaseItem(5, () => 0, catalog)?.id, 'too_many');
+  assert.equal(pickPurchaseItem(5, () => 0.999999, catalog)?.id, 'fit');
+  assert.equal(pickPurchaseItem(0, () => 0, catalog), null);
+  assert.equal(pickPurchaseItem(1.99, () => 0, [catalog[1]]), null);
+  assert.equal(pickPurchaseItem(2, () => 0, [catalog[1]])?.id, 'fit');
+  assert.equal(pickPurchaseItem(80, () => 0, [catalog[1]])?.id, 'fit');
+  assert.equal(pickPurchaseItem(80.01, () => 0, [catalog[1]]), null);
+});
+
+test('catalogue includes gadgets and monthly memberships', () => {
+  const ids = new Set(PURCHASE_CATALOG.map((item) => item.id));
+  for (const id of ['lamp', 'crab', 'phone', 'printer', 'keyboard_mouse', 'video_month', 'music_month', 'cloud_month', 'ai_month']) {
+    assert.ok(ids.has(id), `missing catalogue item: ${id}`);
+  }
 });

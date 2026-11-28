@@ -43,7 +43,19 @@ export const PURCHASE_CATALOG: readonly PurchaseItem[] = [
   { id: 'headphones', price: 300, nameKey: 'income.item_headphones', unitKey: 'income.unit_pair' },
   { id: 'cake', price: 28, nameKey: 'income.item_cake', unitKey: 'income.unit_piece' },
   { id: 'avocado', price: 8, nameKey: 'income.item_avocado', unitKey: 'income.unit_piece' },
+  { id: 'lamp', price: 120, nameKey: 'income.item_lamp', unitKey: 'income.unit_lamp' },
+  { id: 'crab', price: 68, nameKey: 'income.item_crab', unitKey: 'income.unit_crab' },
+  { id: 'phone', price: 3000, nameKey: 'income.item_phone', unitKey: 'income.unit_phone' },
+  { id: 'printer', price: 900, nameKey: 'income.item_printer', unitKey: 'income.unit_printer' },
+  { id: 'keyboard_mouse', price: 199, nameKey: 'income.item_keyboard_mouse', unitKey: 'income.unit_set' },
+  { id: 'video_month', price: 25, nameKey: 'income.item_video_month', unitKey: 'income.unit_month' },
+  { id: 'music_month', price: 15, nameKey: 'income.item_music_month', unitKey: 'income.unit_month' },
+  { id: 'cloud_month', price: 12, nameKey: 'income.item_cloud_month', unitKey: 'income.unit_month' },
+  { id: 'ai_month', price: 40, nameKey: 'income.item_ai_month', unitKey: 'income.unit_month' },
 ] as const;
+
+export const PURCHASE_MIN_QUANTITY = 0.2;
+export const PURCHASE_MAX_QUANTITY = 8;
 
 export const DEFAULT_WORK_INCOME_SETTINGS: WorkIncomeSettings = {
   enabled: true,
@@ -197,11 +209,23 @@ export function formatQuantity(quantity: number, locale = 'zh-CN'): string {
   );
 }
 
-export function pickPurchaseItem(earned: number, random: () => number = Math.random): PurchaseItem {
-  const index = Math.min(PURCHASE_CATALOG.length - 1, Math.max(0, Math.floor(random() * PURCHASE_CATALOG.length)));
-  return PURCHASE_CATALOG[index];
+export function isPurchaseQuantityEligible(quantity: number): boolean {
+  return Number.isFinite(quantity) && quantity >= PURCHASE_MIN_QUANTITY && quantity <= PURCHASE_MAX_QUANTITY;
+}
+
+export function pickPurchaseItem(
+  earned: number,
+  random: () => number = Math.random,
+  catalog: readonly PurchaseItem[] = PURCHASE_CATALOG,
+): PurchaseItem | null {
+  const safeEarned = Number.isFinite(earned) ? Math.max(0, earned) : 0;
+  const eligible = catalog.filter((item) => isPurchaseQuantityEligible(getPurchaseQuantity(safeEarned, item)));
+  if (eligible.length === 0) return null;
+  const index = Math.min(eligible.length - 1, Math.max(0, Math.floor(random() * eligible.length)));
+  return eligible[index];
 }
 
 export function getPurchaseQuantity(earned: number, item: PurchaseItem): number {
-  return Math.max(0, earned) / item.price;
+  if (!Number.isFinite(item.price) || item.price <= 0) return 0;
+  return Math.max(0, Number.isFinite(earned) ? earned : 0) / item.price;
 }

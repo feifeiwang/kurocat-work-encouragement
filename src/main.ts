@@ -27,6 +27,7 @@ import {
   formatMoney,
   formatQuantity,
   getPurchaseQuantity,
+  isPurchaseQuantityEligible,
   normalizeWorkIncomeSettings,
   pickPurchaseItem,
   type PurchaseItem,
@@ -282,12 +283,17 @@ function renderIncomeBubble(): void {
   bubble.dataset.state = snapshot.status;
 
   const earned = document.getElementById('income-earned');
+  const purchase = document.getElementById('income-purchase');
   const itemName = document.getElementById('income-item-name');
   if (earned) earned.textContent = formatMoney(snapshot.earned, locale);
 
-  const item = incomePurchaseItem ?? pickPurchaseItem(snapshot.earned);
+  let item = incomePurchaseItem;
+  if (!item || !isPurchaseQuantityEligible(getPurchaseQuantity(snapshot.earned, item))) {
+    item = pickPurchaseItem(snapshot.earned);
+  }
   incomePurchaseItem = item;
-  if (itemName) {
+  purchase?.classList.toggle('hidden', !item);
+  if (item && itemName) {
     const quantity = formatQuantity(getPurchaseQuantity(snapshot.earned, item), locale);
     itemName.textContent = t('income.purchase', {
       quantity,
@@ -1230,6 +1236,10 @@ async function bootstrap(): Promise<void> {
     const previewScale = Number(INCOME_PREVIEW_PARAMS.get('scale'));
     if (Number.isFinite(previewScale) && previewScale >= 0.2 && previewScale <= 1.5) {
       settings.scale = previewScale;
+    }
+    const previewSalary = Number(INCOME_PREVIEW_PARAMS.get('salary'));
+    if (INCOME_PREVIEW_PARAMS.has('salary') && Number.isFinite(previewSalary) && previewSalary >= 0 && previewSalary <= 1_000_000_000) {
+      settings.workIncome = { ...normalizeWorkIncomeSettings(settings.workIncome), monthlySalary: previewSalary };
     }
     settings.renderMode = '2d';
     syncMenuUI();
