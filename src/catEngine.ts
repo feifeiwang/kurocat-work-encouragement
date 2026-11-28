@@ -440,9 +440,14 @@ export class KuroCatEngine {
     const uniformScale = Math.min(fitScale, this.renderScale * dpr);
     const drawW = this.logicalW * uniformScale;
     const drawH = this.logicalH * uniformScale;
+    const offsetY = ch - drawH;
+    const catHeadTop = offsetY + this.catTopY * uniformScale;
+    // Only create headroom when the compact window would actually overlap the
+    // bubble; normal-sized windows keep the cat in its original position.
+    const hoverHeadRoom = this.incomeHoverMode ? Math.max(0, 64 * dpr - catHeadTop) : 0;
     return {
       offsetX: cw - drawW,
-      offsetY: ch - drawH,
+      offsetY: offsetY - hoverHeadRoom,
       uniformScale,
     };
   }

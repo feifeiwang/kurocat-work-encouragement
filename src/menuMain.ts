@@ -7,9 +7,11 @@ import type { KeyboardLayoutId } from './keyboardLayout';
 import {
   DEFAULT_WORK_INCOME_SETTINGS,
   formatMoney,
-  getWorkIncomeRates,
+  getIncomePreview,
   getWorkIncomeValidationError,
   normalizeWorkIncomeSettings,
+  parseTimeInput,
+  timeToMinutes,
   type WorkIncomeSettings,
 } from './workIncome';
 import {
@@ -140,9 +142,12 @@ const langSelectEl = document.getElementById('lang-select') as HTMLSelectElement
 const incomeFormEl = document.getElementById('income-settings-form') as HTMLFormElement | null;
 const incomeSalaryEl = document.getElementById('income-salary') as HTMLInputElement | null;
 const incomeWorkDaysEl = document.getElementById('income-work-days') as HTMLInputElement | null;
-const incomeWorkHoursEl = document.getElementById('income-work-hours') as HTMLInputElement | null;
-const incomeStartTimeEl = document.getElementById('income-start-time') as HTMLInputElement | null;
-const incomeEndTimeEl = document.getElementById('income-end-time') as HTMLInputElement | null;
+const incomeMorningStartEl = document.getElementById('income-morning-start-time') as HTMLInputElement | null;
+const incomeMorningEndEl = document.getElementById('income-morning-end-time') as HTMLInputElement | null;
+const incomeAfternoonStartEl = document.getElementById('income-afternoon-start-time') as HTMLInputElement | null;
+const incomeAfternoonEndEl = document.getElementById('income-afternoon-end-time') as HTMLInputElement | null;
+const incomeEveningStartEl = document.getElementById('income-evening-start-time') as HTMLInputElement | null;
+const incomeEveningEndEl = document.getElementById('income-evening-end-time') as HTMLInputElement | null;
 const incomeSummaryEl = document.getElementById('income-summary') as HTMLDivElement | null;
 const incomeFormHintEl = document.getElementById('income-form-hint') as HTMLDivElement | null;
 const btnHeaderAdminEl = document.getElementById('btn-header-admin') as HTMLButtonElement | null;
@@ -246,29 +251,71 @@ function readIncomeSettingsForm(): WorkIncomeSettings {
     enabled: settings.workIncome?.enabled ?? DEFAULT_WORK_INCOME_SETTINGS.enabled,
     monthlySalary: Number(incomeSalaryEl?.value ?? DEFAULT_WORK_INCOME_SETTINGS.monthlySalary),
     monthlyWorkDays: Number(incomeWorkDaysEl?.value ?? DEFAULT_WORK_INCOME_SETTINGS.monthlyWorkDays),
-    dailyWorkHours: Number(incomeWorkHoursEl?.value ?? DEFAULT_WORK_INCOME_SETTINGS.dailyWorkHours),
-    workStartTime: incomeStartTimeEl?.value || DEFAULT_WORK_INCOME_SETTINGS.workStartTime,
-    workEndTime: incomeEndTimeEl?.value || DEFAULT_WORK_INCOME_SETTINGS.workEndTime,
+    morningStartTime: parseTimeInput(incomeMorningStartEl?.value ?? ''),
+    morningEndTime: parseTimeInput(incomeMorningEndEl?.value ?? ''),
+    afternoonStartTime: parseTimeInput(incomeAfternoonStartEl?.value ?? ''),
+    afternoonEndTime: parseTimeInput(incomeAfternoonEndEl?.value ?? ''),
+    eveningStartTime: parseTimeInput(incomeEveningStartEl?.value ?? ''),
+    eveningEndTime: parseTimeInput(incomeEveningEndEl?.value ?? ''),
   };
+}
+
+const incomeTimeInputs: HTMLInputElement[] = [
+  incomeMorningStartEl,
+  incomeMorningEndEl,
+  incomeAfternoonStartEl,
+  incomeAfternoonEndEl,
+  incomeEveningStartEl,
+  incomeEveningEndEl,
+].filter((el): el is HTMLInputElement => el !== null);
+
+/** Text fields keep the typed value while focused so the caret never jumps under the user. */
+function setIncomeTimeFieldValue(input: HTMLInputElement | null, value: string): void {
+  if (!input || document.activeElement === input) return;
+  if (input.value !== value) input.value = value;
+}
+
+/** Rewrites "9:5", "0930", "9" into "HH:MM" once the field is left, and flags what cannot parse. */
+function tidyIncomeTimeInputs(): void {
+  for (const input of incomeTimeInputs) {
+    const raw = input.value.trim();
+    if (!raw) {
+      input.value = '';
+      input.classList.remove('invalid');
+      continue;
+    }
+    const parsed = parseTimeInput(raw);
+    input.value = parsed || raw;
+    input.classList.toggle('invalid', !parsed);
+  }
+}
+
+function renderIncomeSummary(source: WorkIncomeSettings): void {
+  if (!incomeSummaryEl) return;
+  const preview = getIncomePreview(source);
+  const locale = getActiveLocale();
+  incomeSummaryEl.textContent = t('menu.income_summary', {
+    daily: formatMoney(preview.dailyPay, locale),
+    hours: preview.totalHours.toLocaleString(locale, { maximumFractionDigits: 2 }),
+    hourly: formatMoney(preview.hourlyPay, locale),
+  });
 }
 
 function syncIncomeSettingsUI(): void {
   const income = normalizeWorkIncomeSettings(settings.workIncome);
   setToggleSwitch('sw-income', income.enabled);
   incomeFormEl?.classList.toggle('hidden', !income.enabled);
-  if (incomeSalaryEl) incomeSalaryEl.value = String(income.monthlySalary);
-  if (incomeWorkDaysEl) incomeWorkDaysEl.value = String(income.monthlyWorkDays);
-  if (incomeWorkHoursEl) incomeWorkHoursEl.value = String(income.dailyWorkHours);
-  if (incomeStartTimeEl) incomeStartTimeEl.value = income.workStartTime;
-  if (incomeEndTimeEl) incomeEndTimeEl.value = income.workEndTime;
-  const rates = getWorkIncomeRates(income);
-  const locale = getActiveLocale();
-  if (incomeSummaryEl) {
-    incomeSummaryEl.textContent = t('menu.income_summary', {
-      daily: formatMoney(rates.dailyPay, locale),
-      hourly: formatMoney(rates.hourlyPay, locale),
-    });
-  }
+  if (incomeSalaryEl && document.activeElement !== incomeSalaryEl) incomeSalaryEl.value = String(income.monthlySalary);
+  if (incomeWorkDaysEl && document.activeElement !== incomeWorkDaysEl) incomeWorkDaysEl.value = String(income.monthlyWorkDays);
+  setIncomeTimeFieldValue(incomeMorningStartEl, income.morningStartTime);
+  setIncomeTimeFieldValue(incomeMorningEndEl, income.morningEndTime);
+  setIncomeTimeFieldValue(incomeAfternoonStartEl, income.afternoonStartTime);
+  setIncomeTimeFieldValue(incomeAfternoonEndEl, income.afternoonEndTime);
+  setIncomeTimeFieldValue(incomeEveningStartEl, income.eveningStartTime);
+  setIncomeTimeFieldValue(incomeEveningEndEl, income.eveningEndTime);
+  // The summary follows the fields themselves, so the total hours are the user's schedule, never a
+  // hard-coded eight-hour day.
+  renderIncomeSummary(readIncomeSettingsForm());
   if (incomeFormHintEl) {
     incomeFormHintEl.textContent = t('menu.income_hint');
     incomeFormHintEl.classList.remove('error');
@@ -276,10 +323,13 @@ function syncIncomeSettingsUI(): void {
 }
 
 function saveIncomeSettingsForm(): void {
+  tidyIncomeTimeInputs();
   if (!incomeFormEl?.reportValidity()) return;
   const candidate = readIncomeSettingsForm();
+  renderIncomeSummary(candidate);
   const error = getWorkIncomeValidationError(candidate);
   if (error) {
+    // Keep the typed values on screen; reverting them would make the fields feel uneditable.
     if (incomeFormHintEl) {
       incomeFormHintEl.textContent = t(`menu.income_error_${error}`);
       incomeFormHintEl.classList.add('error');
@@ -878,6 +928,29 @@ async function bootstrap(): Promise<void> {
     });
     incomeFormEl.addEventListener('change', () => {
       void initReadyPromise.then(saveIncomeSettingsForm);
+    });
+  }
+
+  for (const input of incomeTimeInputs) {
+    // Live feedback while typing, and a save as soon as the field is left, so no separate
+    // submit button is needed for the schedule to take effect.
+    input.addEventListener('input', () => renderIncomeSummary(readIncomeSettingsForm()));
+    input.addEventListener('focusout', () => {
+      void initReadyPromise.then(saveIncomeSettingsForm);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        input.blur();
+        return;
+      }
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      const base = parseTimeInput(input.value) || parseTimeInput(input.placeholder);
+      if (!base) return;
+      event.preventDefault();
+      const minutes = (timeToMinutes(base) + (event.key === 'ArrowUp' ? 5 : -5) + 1440) % 1440;
+      input.value = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      renderIncomeSummary(readIncomeSettingsForm());
     });
   }
 

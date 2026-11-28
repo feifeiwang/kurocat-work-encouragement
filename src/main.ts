@@ -12,6 +12,11 @@ import {
 import { catAudio } from './audio';
 import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
 import { getIncomeBubbleBottom, getIncomeBubbleTheme } from './incomeBubble';
+import {
+  drawIncomeBubbleCanvas,
+  getIncomeBubbleCanvasLayout,
+  type IncomeBubbleCanvasContent,
+} from './incomeBubbleCanvas';
 import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
@@ -235,8 +240,15 @@ let lastPetHover = false;
 let incomeBubbleVisible = false;
 let incomeBubbleTimer: number | null = null;
 let incomePurchaseItem: PurchaseItem | null = null;
+let incomeBubbleContent: IncomeBubbleCanvasContent = {
+  earnedLabel: '',
+  earned: '¥0.0000',
+  purchaseLabel: '',
+  purchase: null,
+};
 const INCOME_PREVIEW_PARAMS = new URLSearchParams(window.location.search);
 const INCOME_PREVIEW_MODE = INCOME_PREVIEW_PARAMS.get('incomePreview') === '1';
+const INCOME_WIN7_PREVIEW_MODE = INCOME_PREVIEW_PARAMS.get('win7') === '1';
 
 const agentCompanion = new AgentCompanionController({
   bubbleEl: agentBubbleEl,
@@ -281,11 +293,17 @@ function renderIncomeBubble(): void {
   const locale = getActiveLocale();
   const snapshot = calculateWorkIncome(normalizeWorkIncomeSettings(settings.workIncome));
   bubble.dataset.state = snapshot.status;
-
   const earned = document.getElementById('income-earned');
   const purchase = document.getElementById('income-purchase');
   const itemName = document.getElementById('income-item-name');
-  if (earned) earned.textContent = formatMoney(snapshot.earned, locale);
+
+  incomeBubbleContent = {
+    earnedLabel: t('income.earned_label'),
+    earned: formatMoney(snapshot.earned, locale),
+    purchaseLabel: t('income.purchase_label'),
+    purchase: null,
+  };
+  if (earned) earned.textContent = incomeBubbleContent.earned;
 
   let item = incomePurchaseItem;
   if (!item || !isPurchaseQuantityEligible(getPurchaseQuantity(snapshot.earned, item))) {
@@ -295,25 +313,46 @@ function renderIncomeBubble(): void {
   purchase?.classList.toggle('hidden', !item);
   if (item && itemName) {
     const quantity = formatQuantity(getPurchaseQuantity(snapshot.earned, item), locale);
-    itemName.textContent = t('income.purchase', {
+    const purchaseText = t('income.purchase', {
       quantity,
       unit: t(item.unitKey),
       item: t(item.nameKey),
     });
+    incomeBubbleContent.purchase = purchaseText;
+    itemName.textContent = purchaseText;
   }
   layoutIncomeBubble();
 }
 
+function renderWin7IncomeBubble(): void {
+  if (!isWin7Ulw || !incomeBubbleVisible) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || canvas.width < 2 || canvas.height < 2) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
+  const activeCat = catList.find((cat) => cat.id === settings.catBreed) ?? catList[0];
+  const layout = getIncomeBubbleCanvasLayout(
+    rect.width,
+    rect.height,
+    Boolean(incomeBubbleContent.purchase),
+  );
+  ctx.save();
+  ctx.scale(canvas.width / rect.width, canvas.height / rect.height);
+  drawIncomeBubbleCanvas(ctx, layout, incomeBubbleContent, getIncomeBubbleTheme(activeCat));
+  ctx.restore();
+}
+
 function setIncomeBubbleVisible(visible: boolean): void {
   const enabled = normalizeWorkIncomeSettings(settings.workIncome).enabled;
-  const next = visible && enabled && !isWin7Ulw;
-  if (next === incomeBubbleVisible) return;
+  const next = visible && enabled;
+  const changed = next !== incomeBubbleVisible;
   incomeBubbleVisible = next;
   const bubble = document.getElementById('income-bubble');
-  bubble?.classList.toggle('hidden', !next);
+  bubble?.classList.toggle('hidden', !next || isWin7Ulw);
   engine.setIncomeHoverMode(next);
   engine3d?.setIncomeHoverMode(next);
   catAudio.setPurrIntensity(0);
+  if (!changed) return;
 
   if (incomeBubbleTimer !== null) {
     window.clearInterval(incomeBubbleTimer);
@@ -1242,6 +1281,11 @@ async function bootstrap(): Promise<void> {
       settings.workIncome = { ...normalizeWorkIncomeSettings(settings.workIncome), monthlySalary: previewSalary };
     }
     settings.renderMode = '2d';
+    isWin7Ulw = INCOME_WIN7_PREVIEW_MODE;
+    if (isWin7Ulw) {
+      document.documentElement.classList.add('win7-ulw-mode');
+      engine.onAfterRender = renderWin7IncomeBubble;
+    }
     syncMenuUI();
     applyPetOpacity(settings.opacity);
     setIncomeBubbleVisible(true);
@@ -2058,7 +2102,8 @@ async function bootstrap(): Promise<void> {
     const useWin7Ulw = await invoke<boolean>('is_win7_ulw_mode');
     if (useWin7Ulw) {
       isWin7Ulw = true;
-      setIncomeBubbleVisible(false);
+      document.documentElement.classList.add('win7-ulw-mode');
+      document.getElementById('income-bubble')?.classList.add('hidden');
       applyPetOpacity(settings.opacity);
       activateRenderEngine();
       document.documentElement.classList.add('win7-ulw-mode');
@@ -2178,7 +2223,10 @@ async function bootstrap(): Promise<void> {
         });
       };
 
-      engine.onAfterRender = presentWin7Frame;
+      engine.onAfterRender = () => {
+        renderWin7IncomeBubble();
+        presentWin7Frame();
+      };
       // Kick initial presentation immediately & keep overlay bounds in sync if toast/menu resizes
       setTimeout(presentWin7Frame, 30);
       setInterval(() => syncWin7Overlay(false), 200);

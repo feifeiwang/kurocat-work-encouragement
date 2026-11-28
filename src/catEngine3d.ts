@@ -821,6 +821,7 @@ export class KuroCatEngine3D {
   private readonly sTailRecoil = new Spring1D(0, 7.6, 0.42);
   private readonly sPeek = new Spring1D(0, 4.4, 0.72);
   private readonly sPeekHover = new Spring1D(0, 5.8, 0.74);
+  private readonly sIncomeHeadroom = new Spring1D(0, 8.0, 0.72);
 
   // Turntable 360° orbit camera springs (0 = iconic KuroCat elevated front angle)
   private orbitAzimuthTarget = 0;
@@ -2550,6 +2551,7 @@ export class KuroCatEngine3D {
       this.hadHeartyPet = false;
       catAudio.setPurrIntensity(0);
     }
+    this.wakeRendering();
   }
 
   public onPrivacyTyping(): void {
@@ -3744,7 +3746,11 @@ export class KuroCatEngine3D {
     // Lift gently within top frustum headroom & true scruff-pivoted pendulum-swing when scruffed, OR dock head-only flush against screen edge when peeking!
     const baseRotZ = clamp(scruff * this.scruffSwing * 0.21, -0.38, 0.38);
     const baseRootX = this.homePos.x + Math.sin(baseRotZ) * 1.32;
-    const baseRootY = this.homePos.y + scruff * 0.08 + (1 - Math.cos(baseRotZ)) * 0.55;
+    const incomeHeadroom = this.sIncomeHeadroom.step(
+      this.incomeHoverMode && peek < 0.004 ? 0.32 / Math.max(0.25, this.renderScale) : 0,
+      dt,
+    );
+    const baseRootY = this.homePos.y + scruff * 0.08 + (1 - Math.cos(baseRotZ)) * 0.55 - incomeHeadroom;
     const baseRootZ = this.homePos.z;
 
     const peekEdgeSign = this.peekVisualEdge === 'left' ? -1 : 1;

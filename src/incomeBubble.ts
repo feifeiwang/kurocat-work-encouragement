@@ -58,6 +58,6 @@ export function getIncomeBubbleTheme(cat?: BubbleCat | null): IncomeBubbleTheme 
 /** Keep the whole bubble inside the shrunken desktop-pet window. */
 export function getIncomeBubbleBottom(windowHeight: number, bubbleHeight: number): number {
   const gap = 4;
-  const desired = Math.max(gap, windowHeight * 0.54);
+  const desired = Math.max(gap, windowHeight - bubbleHeight - gap);
   return Math.max(gap, Math.min(desired, windowHeight - bubbleHeight - gap));
 }

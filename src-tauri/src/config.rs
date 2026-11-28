@@ -118,9 +118,12 @@ pub struct WorkIncomeSettings {
     pub enabled: bool,
     pub monthly_salary: f64,
     pub monthly_work_days: u32,
-    pub daily_work_hours: f64,
-    pub work_start_time: String,
-    pub work_end_time: String,
+    pub morning_start_time: String,
+    pub morning_end_time: String,
+    pub afternoon_start_time: String,
+    pub afternoon_end_time: String,
+    pub evening_start_time: String,
+    pub evening_end_time: String,
 }
 
 impl Default for WorkIncomeSettings {
@@ -129,9 +132,12 @@ impl Default for WorkIncomeSettings {
             enabled: true,
             monthly_salary: 10_000.0,
             monthly_work_days: 22,
-            daily_work_hours: 8.0,
-            work_start_time: "09:00".to_string(),
-            work_end_time: "17:00".to_string(),
+            morning_start_time: "09:00".to_string(),
+            morning_end_time: "12:00".to_string(),
+            afternoon_start_time: "13:00".to_string(),
+            afternoon_end_time: "18:00".to_string(),
+            evening_start_time: String::new(),
+            evening_end_time: String::new(),
         }
     }
 }
@@ -141,7 +147,79 @@ where
     D: Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).unwrap_or_default())
+    let mut settings: WorkIncomeSettings = serde_json::from_value(value.clone()).unwrap_or_default();
+    // Versions before the morning/afternoon/evening split stored one shift window; carry it over
+    // instead of letting the whole schedule collapse onto the built-in eight-hour default.
+    if !has_period_field_input(&value) {
+        if let Some((morning, afternoon, evening)) = legacy_work_income(&value) {
+            settings.morning_start_time = morning.0;
+            settings.morning_end_time = morning.1;
+            settings.afternoon_start_time = afternoon.0;
+            settings.afternoon_end_time = afternoon.1;
+            settings.evening_start_time = evening.0;
+            settings.evening_end_time = evening.1;
+        }
+    }
+    Ok(settings)
+}
+
+/// True when the JSON already uses the morning/afternoon/evening layout, in which case it wins.
+fn has_period_field_input(value: &serde_json::Value) -> bool {
+    [
+        "morningStartTime",
+        "morningEndTime",
+        "afternoonStartTime",
+        "afternoonEndTime",
+        "eveningStartTime",
+        "eveningEndTime",
+    ]
+    .iter()
+    .any(|key| value.get(*key).is_some())
+}
+
+fn clock_text(clock: (u32, u32)) -> String {
+    format!("{:02}:{:02}", clock.0, clock.1)
+}
+
+/// Rewrites the pre-split single shift into period windows: the paid length comes from the old
+/// dailyWorkHours when it is shorter than the window, and a window straddling noon becomes an
+/// morning plus afternoon pair so the total stays exactly what the user configured.
+fn legacy_work_income(
+    value: &serde_json::Value,
+) -> Option<((String, String), (String, String), (String, String))> {
+    let start = parse_work_time(value.get("workStartTime")?.as_str()?)?;
+    let end = parse_work_time(value.get("workEndTime")?.as_str()?)?;
+    let start_minutes = start.0 * 60 + start.1;
+    let raw_end_minutes = end.0 * 60 + end.1;
+    let overnight = raw_end_minutes <= start_minutes;
+    let mut end_minutes = if overnight { raw_end_minutes + 24 * 60 } else { raw_end_minutes };
+    if let Some(hours) = value.get("dailyWorkHours").and_then(|entry| entry.as_f64()) {
+        if hours.is_finite() && hours > 0.0 {
+            let capped = start_minutes + (hours * 60.0).round() as u32;
+            if capped < end_minutes {
+                end_minutes = capped;
+            }
+        }
+    }
+    if end_minutes <= start_minutes {
+        return None;
+    }
+    let end_text = format!("{:02}:{:02}", (end_minutes / 60) % 24, end_minutes % 60);
+    let start_text = clock_text(start);
+    let none = || (String::new(), String::new());
+    if overnight || start_minutes >= 18 * 60 {
+        Some((none(), none(), (start_text, end_text)))
+    } else if start_minutes >= 12 * 60 {
+        Some((none(), (start_text, end_text), none()))
+    } else if end_minutes > 12 * 60 {
+        Some((
+            (start_text, "12:00".to_string()),
+            ("12:00".to_string(), end_text),
+            none(),
+        ))
+    } else {
+        Some(((start_text, end_text), none(), none()))
+    }
 }
 
 fn parse_work_time(raw: &str) -> Option<(u32, u32)> {
@@ -158,6 +236,30 @@ fn parse_work_time(raw: &str) -> Option<(u32, u32)> {
     }
 }
 
+fn normalize_work_period(
+    start: &mut String,
+    end: &mut String,
+    fallback_start: &str,
+    fallback_end: &str,
+    allow_overnight: bool,
+) {
+    if start.is_empty() && end.is_empty() {
+        return;
+    }
+    let valid = match (parse_work_time(start), parse_work_time(end)) {
+        (Some((sh, sm)), Some((eh, em))) => {
+            let start_minutes = sh * 60 + sm;
+            let end_minutes = eh * 60 + em;
+            start_minutes != end_minutes && (allow_overnight || end_minutes > start_minutes)
+        }
+        _ => false,
+    };
+    if !valid {
+        *start = fallback_start.to_string();
+        *end = fallback_end.to_string();
+    }
+}
+
 pub fn normalize_work_income(mut value: WorkIncomeSettings) -> WorkIncomeSettings {
     let fallback = WorkIncomeSettings::default();
     if !value.monthly_salary.is_finite() || !(0.0..=1_000_000_000.0).contains(&value.monthly_salary) {
@@ -166,27 +268,65 @@ pub fn normalize_work_income(mut value: WorkIncomeSettings) -> WorkIncomeSetting
     if !(1..=31).contains(&value.monthly_work_days) {
         value.monthly_work_days = fallback.monthly_work_days;
     }
-    if !value.daily_work_hours.is_finite() || !(0.0..=24.0).contains(&value.daily_work_hours) || value.daily_work_hours <= 0.0 {
-        value.daily_work_hours = fallback.daily_work_hours;
-    }
-    let start = parse_work_time(&value.work_start_time);
-    let end = parse_work_time(&value.work_end_time);
-    if start.is_none() || end.is_none() || value.work_start_time == value.work_end_time {
-        value.work_start_time = fallback.work_start_time;
-        value.work_end_time = fallback.work_end_time;
-    }
-    if let (Some((sh, sm)), Some((eh, em))) = (
-        parse_work_time(&value.work_start_time),
-        parse_work_time(&value.work_end_time),
-    ) {
+    normalize_work_period(
+        &mut value.morning_start_time,
+        &mut value.morning_end_time,
+        &fallback.morning_start_time,
+        &fallback.morning_end_time,
+        false,
+    );
+    normalize_work_period(
+        &mut value.afternoon_start_time,
+        &mut value.afternoon_end_time,
+        &fallback.afternoon_start_time,
+        &fallback.afternoon_end_time,
+        false,
+    );
+    normalize_work_period(
+        &mut value.evening_start_time,
+        &mut value.evening_end_time,
+        &fallback.evening_start_time,
+        &fallback.evening_end_time,
+        true,
+    );
+
+    let periods = [
+        (&value.morning_start_time, &value.morning_end_time),
+        (&value.afternoon_start_time, &value.afternoon_end_time),
+        (&value.evening_start_time, &value.evening_end_time),
+    ];
+    let mut previous_end = 0;
+    let mut active_periods = 0;
+    let mut schedule_valid = true;
+    for (start, end) in periods {
+        if start.is_empty() && end.is_empty() {
+            continue;
+        }
+        let (Some((sh, sm)), Some((eh, em))) = (parse_work_time(start), parse_work_time(end)) else {
+            schedule_valid = false;
+            break;
+        };
         let start_minutes = sh * 60 + sm;
         let end_minutes = eh * 60 + em;
-        let duration_minutes = if end_minutes > start_minutes {
-            end_minutes - start_minutes
+        let extended_end = if end_minutes > start_minutes {
+            end_minutes
         } else {
-            24 * 60 - start_minutes + end_minutes
+            end_minutes + 24 * 60
         };
-        value.daily_work_hours = value.daily_work_hours.min(duration_minutes as f64 / 60.0);
+        if start_minutes < previous_end {
+            schedule_valid = false;
+            break;
+        }
+        previous_end = extended_end;
+        active_periods += 1;
+    }
+    if !schedule_valid || active_periods == 0 {
+        value.morning_start_time = fallback.morning_start_time;
+        value.morning_end_time = fallback.morning_end_time;
+        value.afternoon_start_time = fallback.afternoon_start_time;
+        value.afternoon_end_time = fallback.afternoon_end_time;
+        value.evening_start_time = fallback.evening_start_time;
+        value.evening_end_time = fallback.evening_end_time;
     }
     value
 }
@@ -701,6 +841,10 @@ mod tests {
         assert_eq!(parsed.scale, 0.75);
         assert_eq!(parsed.work_income.monthly_salary, 12345.67);
         assert_eq!(parsed.work_income.monthly_work_days, 22);
+        assert_eq!(parsed.work_income, WorkIncomeSettings {
+            monthly_salary: 12345.67,
+            ..WorkIncomeSettings::default()
+        });
 
         let malformed = base.replace(
             r#""workIncome": {"monthlySalary": 12345.67}"#,
@@ -709,6 +853,75 @@ mod tests {
         let parsed: AppSettings = serde_json::from_str(&malformed).expect("malformed income settings should fall back");
         assert_eq!(parsed.scale, 0.75);
         assert_eq!(parsed.work_income, WorkIncomeSettings::default());
+    }
+
+    #[test]
+    fn work_income_three_periods_normalize_and_allow_overnight_evening() {
+        let mut settings = WorkIncomeSettings::default();
+        settings.evening_start_time = "22:00".to_string();
+        settings.evening_end_time = "06:00".to_string();
+        let normalized = normalize_work_income(settings.clone());
+        assert_eq!(normalized, settings);
+
+        let mut overlapping = settings;
+        overlapping.afternoon_start_time = "20:00".to_string();
+        overlapping.afternoon_end_time = "23:00".to_string();
+        assert_eq!(normalize_work_income(overlapping), WorkIncomeSettings::default());
+    }
+
+    fn parse_income_blob(work_income: &str) -> WorkIncomeSettings {
+        let raw = format!(
+            r#"{{
+                "x": null,
+                "y": null,
+                "scale": 1.0,
+                "alwaysOnTop": true,
+                "clickThroughLocked": false,
+                "showKeyBubbles": true,
+                "soundEnabled": true,
+                "autostart": false,
+                "workIncome": {work_income}
+            }}"#
+        );
+        serde_json::from_str::<AppSettings>(&raw)
+            .expect("settings with the given income blob should parse")
+            .work_income
+    }
+
+    #[test]
+    fn legacy_single_shift_income_fields_migrate_into_work_periods() {
+        let parsed = parse_income_blob(
+            r#"{"monthlySalary":8800,"monthlyWorkDays":23,"dailyWorkHours":8,"workStartTime":"09:00","workEndTime":"17:00"}"#,
+        );
+        assert_eq!(parsed.monthly_salary, 8800.0);
+        assert_eq!(parsed.monthly_work_days, 23);
+        assert_eq!(parsed.morning_start_time, "09:00");
+        assert_eq!(parsed.morning_end_time, "12:00");
+        assert_eq!(parsed.afternoon_start_time, "12:00");
+        assert_eq!(parsed.afternoon_end_time, "17:00");
+        assert!(parsed.evening_start_time.is_empty());
+
+        // A late shift stays in the evening slot, and an over-long window is trimmed to the legacy
+        // paid hours rather than paying for the whole span.
+        let evening = parse_income_blob(r#"{"dailyWorkHours":3,"workStartTime":"19:00","workEndTime":"22:00"}"#);
+        assert_eq!(evening.evening_start_time, "19:00");
+        assert_eq!(evening.evening_end_time, "22:00");
+        assert!(evening.morning_start_time.is_empty());
+
+        let trimmed = parse_income_blob(r#"{"dailyWorkHours":8,"workStartTime":"09:00","workEndTime":"21:00"}"#);
+        assert_eq!(trimmed.morning_start_time, "09:00");
+        assert_eq!(trimmed.afternoon_end_time, "17:00");
+
+        // Explicit split fields always win over the legacy pair.
+        let explicit = parse_income_blob(
+            r#"{"workStartTime":"09:00","workEndTime":"17:00","morningStartTime":"08:00","morningEndTime":"11:30","afternoonStartTime":"","afternoonEndTime":"","eveningStartTime":"","eveningEndTime":""}"#,
+        );
+        assert_eq!(explicit.morning_start_time, "08:00");
+        assert_eq!(explicit.morning_end_time, "11:30");
+        assert!(explicit.afternoon_start_time.is_empty());
+
+        // A legacy window that cannot yield any duration simply uses the defaults.
+        assert_eq!(parse_income_blob(r#"{"workStartTime":"","workEndTime":""}"#), WorkIncomeSettings::default());
     }
 
     #[test]

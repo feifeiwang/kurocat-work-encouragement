@@ -2,9 +2,12 @@ export interface WorkIncomeSettings {
   enabled: boolean;
   monthlySalary: number;
   monthlyWorkDays: number;
-  dailyWorkHours: number;
-  workStartTime: string;
-  workEndTime: string;
+  morningStartTime: string;
+  morningEndTime: string;
+  afternoonStartTime: string;
+  afternoonEndTime: string;
+  eveningStartTime: string;
+  eveningEndTime: string;
 }
 
 export interface WorkIncomeRates {
@@ -29,6 +32,16 @@ export interface PurchaseItem {
   unitKey: string;
 }
 
+/** Single-shift fields written by versions before the morning/afternoon/evening split. */
+export interface LegacyWorkIncomeFields {
+  dailyWorkHours?: number;
+  workStartTime?: string;
+  workEndTime?: string;
+}
+
+/** Anything the income helpers accept: new settings, partial form state, or a legacy single shift. */
+export type WorkIncomeInput = Partial<WorkIncomeSettings> & LegacyWorkIncomeFields;
+
 /** Example CNY prices only. Add an entry here to extend the random reward catalogue. */
 export const PURCHASE_CATALOG: readonly PurchaseItem[] = [
   { id: 'burger', price: 25, nameKey: 'income.item_burger', unitKey: 'income.unit_piece' },
@@ -52,6 +65,27 @@ export const PURCHASE_CATALOG: readonly PurchaseItem[] = [
   { id: 'music_month', price: 15, nameKey: 'income.item_music_month', unitKey: 'income.unit_month' },
   { id: 'cloud_month', price: 12, nameKey: 'income.item_cloud_month', unitKey: 'income.unit_month' },
   { id: 'ai_month', price: 40, nameKey: 'income.item_ai_month', unitKey: 'income.unit_month' },
+  { id: 'breakfast', price: 8, nameKey: 'income.item_breakfast', unitKey: 'income.unit_set' },
+  { id: 'hotpot', price: 95, nameKey: 'income.item_hotpot', unitKey: 'income.unit_meal' },
+  { id: 'pizza', price: 59, nameKey: 'income.item_pizza', unitKey: 'income.unit_pizza' },
+  { id: 'ice_cream', price: 6, nameKey: 'income.item_ice_cream', unitKey: 'income.unit_piece' },
+  { id: 'fruit', price: 15, nameKey: 'income.item_fruit', unitKey: 'income.unit_bag' },
+  { id: 'umbrella', price: 29, nameKey: 'income.item_umbrella', unitKey: 'income.unit_umbrella' },
+  { id: 'power_bank', price: 89, nameKey: 'income.item_power_bank', unitKey: 'income.unit_power_bank' },
+  { id: 'monitor', price: 1099, nameKey: 'income.item_monitor', unitKey: 'income.unit_monitor' },
+  { id: 'laptop', price: 4999, nameKey: 'income.item_laptop', unitKey: 'income.unit_laptop' },
+  { id: 'tablet', price: 1599, nameKey: 'income.item_tablet', unitKey: 'income.unit_tablet' },
+  { id: 'desk_chair', price: 699, nameKey: 'income.item_desk_chair', unitKey: 'income.unit_chair' },
+  { id: 'desk', price: 499, nameKey: 'income.item_desk', unitKey: 'income.unit_desk' },
+  { id: 'router', price: 159, nameKey: 'income.item_router', unitKey: 'income.unit_router' },
+  { id: 'hard_drive', price: 399, nameKey: 'income.item_hard_drive', unitKey: 'income.unit_drive' },
+  { id: 'webcam', price: 249, nameKey: 'income.item_webcam', unitKey: 'income.unit_webcam' },
+  { id: 'microphone', price: 299, nameKey: 'income.item_microphone', unitKey: 'income.unit_microphone' },
+  { id: 'game', price: 198, nameKey: 'income.item_game', unitKey: 'income.unit_game' },
+  { id: 'gym_month', price: 199, nameKey: 'income.item_gym_month', unitKey: 'income.unit_month' },
+  { id: 'ebook_month', price: 19, nameKey: 'income.item_ebook_month', unitKey: 'income.unit_month' },
+  { id: 'design_month', price: 45, nameKey: 'income.item_design_month', unitKey: 'income.unit_month' },
+  { id: 'translate_month', price: 30, nameKey: 'income.item_translate_month', unitKey: 'income.unit_month' },
 ] as const;
 
 export const PURCHASE_MIN_QUANTITY = 0.2;
@@ -61,15 +95,55 @@ export const DEFAULT_WORK_INCOME_SETTINGS: WorkIncomeSettings = {
   enabled: true,
   monthlySalary: 10000,
   monthlyWorkDays: 22,
-  dailyWorkHours: 8,
-  workStartTime: '09:00',
-  workEndTime: '17:00',
+  morningStartTime: '09:00',
+  morningEndTime: '12:00',
+  afternoonStartTime: '13:00',
+  afternoonEndTime: '18:00',
+  eveningStartTime: '',
+  eveningEndTime: '',
 };
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const PERIOD_KEYS = ['morning', 'afternoon', 'evening'] as const;
+
+type WorkPeriodName = (typeof PERIOD_KEYS)[number];
+
+interface WorkPeriod {
+  name: WorkPeriodName;
+  start: string;
+  end: string;
+  startMinutes: number;
+  endMinutes: number;
+}
 
 export function isValidTime(value: unknown): value is string {
   return typeof value === 'string' && TIME_PATTERN.test(value);
+}
+
+function composeTime(hours: number, minutes: number): string {
+  if (!Number.isInteger(hours) || hours < 0 || hours > 23) return '';
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 59) return '';
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+/**
+ * Tolerant parser for hand-typed clock values so the settings form never fights the user:
+ * "9:30", "0930", "930", "9:3", "9" all resolve to a canonical "HH:MM" ("" when unusable).
+ */
+export function parseTimeInput(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const text = value.trim();
+  if (!text) return '';
+  const separated = text.match(/^(\d{1,2})\s*[:.hH]\s*(\d{1,2})?$/);
+  if (separated) return composeTime(Number(separated[1]), separated[2] === undefined ? 0 : Number(separated[2]));
+  const onlyHours = text.match(/^(\d{1,2})$/);
+  if (onlyHours) return composeTime(Number(onlyHours[1]), 0);
+  const onlyMinutes = text.match(/^(\d{3,4})$/);
+  if (onlyMinutes) {
+    const digits = onlyMinutes[1];
+    return composeTime(Number(digits.slice(0, digits.length - 2)), Number(digits.slice(-2)));
+  }
+  return '';
 }
 
 export function timeToMinutes(value: string): number {
@@ -77,110 +151,262 @@ export function timeToMinutes(value: string): number {
   return hours * 60 + minutes;
 }
 
-export function getShiftDurationHours(settings: Pick<WorkIncomeSettings, 'workStartTime' | 'workEndTime'>): number {
-  if (!isValidTime(settings.workStartTime) || !isValidTime(settings.workEndTime)) return 0;
-  const start = timeToMinutes(settings.workStartTime);
-  const end = timeToMinutes(settings.workEndTime);
-  const duration = end > start ? end - start : 24 * 60 - start + end;
-  return duration / 60;
+function minutesToTime(minutes: number): string {
+  const wrapped = ((minutes % 1440) + 1440) % 1440;
+  return composeTime(Math.floor(wrapped / 60), wrapped % 60);
 }
 
-export type WorkIncomeValidationError = 'salary' | 'workDays' | 'workHours' | 'time' | 'schedule' | null;
+function periodEndMinutes(start: number, end: number): number {
+  return end > start ? end : end + 24 * 60;
+}
 
-export function getWorkIncomeValidationError(settings: WorkIncomeSettings): WorkIncomeValidationError {
-  if (!Number.isFinite(settings.monthlySalary) || settings.monthlySalary < 0 || settings.monthlySalary > 1_000_000_000) {
+function normalizePeriod(
+  start: unknown,
+  end: unknown,
+  fallbackStart: string,
+  fallbackEnd: string,
+): [string, string] {
+  // An absent pair (older or partial settings file) keeps the documented default, while an
+  // explicitly blank pair is the user's way of saying that period is off.
+  if (start === undefined && end === undefined) return [fallbackStart, fallbackEnd];
+  const rawStart = typeof start === 'string' ? start.trim() : '';
+  const rawEnd = typeof end === 'string' ? end.trim() : '';
+  if (!rawStart && !rawEnd) return ['', ''];
+  const parsedStart = parseTimeInput(rawStart);
+  const parsedEnd = parseTimeInput(rawEnd);
+  if (parsedStart && parsedEnd && parsedStart !== parsedEnd) return [parsedStart, parsedEnd];
+  return [fallbackStart, fallbackEnd];
+}
+
+const PERIOD_FIELD_PAIRS = [
+  ['morningStartTime', 'morningEndTime'],
+  ['afternoonStartTime', 'afternoonEndTime'],
+  ['eveningStartTime', 'eveningEndTime'],
+] as const;
+
+/**
+ * Converts a pre-split single shift into the three-period layout so an upgraded install keeps the
+ * schedule the user already entered instead of silently resetting it. The window is split at noon
+ * when it straddles lunch, and an explicit legacy dailyWorkHours trims an over-long window.
+ */
+function legacyPeriods(raw: WorkIncomeInput): Record<WorkPeriodName, [string, string]> | null {
+  const start = parseTimeInput(raw.workStartTime);
+  const endText = parseTimeInput(raw.workEndTime);
+  if (!start || !endText) return null;
+  const startMinutes = timeToMinutes(start);
+  const rawEndMinutes = timeToMinutes(endText);
+  const overnight = rawEndMinutes <= startMinutes;
+  let endMinutes = overnight ? rawEndMinutes + 1440 : rawEndMinutes;
+  const cap = raw.dailyWorkHours;
+  if (typeof cap === 'number' && Number.isFinite(cap) && cap > 0) {
+    endMinutes = Math.min(endMinutes, startMinutes + Math.round(cap * 60));
+  }
+  if (endMinutes <= startMinutes) return null;
+  const canonicalEnd = minutesToTime(endMinutes);
+  const periods: Record<WorkPeriodName, [string, string]> = {
+    morning: ['', ''],
+    afternoon: ['', ''],
+    evening: ['', ''],
+  };
+  if (overnight || startMinutes >= 18 * 60) periods.evening = [start, canonicalEnd];
+  else if (startMinutes >= 12 * 60) periods.afternoon = [start, canonicalEnd];
+  else if (endMinutes > 12 * 60) {
+    periods.morning = [start, '12:00'];
+    periods.afternoon = ['12:00', canonicalEnd];
+  } else periods.morning = [start, canonicalEnd];
+  return periods;
+}
+
+function hasPeriodFieldInput(raw: WorkIncomeInput): boolean {
+  return PERIOD_FIELD_PAIRS.some(([startKey, endKey]) => String(raw[startKey] ?? '').trim() !== '' || String(raw[endKey] ?? '').trim() !== '');
+}
+
+/** Period windows implied by the raw input: typed fields first, then a legacy single shift. */
+function resolveFormPeriods(raw: WorkIncomeInput): Array<[string, string]> {
+  if (hasPeriodFieldInput(raw)) {
+    return PERIOD_FIELD_PAIRS.map(([startKey, endKey]) => [
+      parseTimeInput(raw[startKey]),
+      parseTimeInput(raw[endKey]),
+    ] as [string, string]);
+  }
+  const legacy = legacyPeriods(raw);
+  return legacy ? PERIOD_KEYS.map((name) => legacy[name]) : [];
+}
+
+export function getWorkPeriods(settings: WorkIncomeSettings): WorkPeriod[] {
+  const periods: WorkPeriod[] = [];
+  for (const name of PERIOD_KEYS) {
+    const start = settings[`${name}StartTime`];
+    const end = settings[`${name}EndTime`];
+    if (!start && !end) continue;
+    if (!isValidTime(start) || !isValidTime(end) || start === end) continue;
+    const startMinutes = timeToMinutes(start);
+    const endMinutes = periodEndMinutes(startMinutes, timeToMinutes(end));
+    periods.push({ name, start, end, startMinutes, endMinutes });
+  }
+  return periods;
+}
+
+export function getDailyWorkSeconds(raw: WorkIncomeInput): number {
+  return getWorkPeriods(normalizeWorkIncomeSettings(raw)).reduce((total, period) => total + (period.endMinutes - period.startMinutes) * 60, 0);
+}
+
+export function getDailyWorkHours(raw?: WorkIncomeInput | null): number {
+  return getDailyWorkSeconds(raw ?? {}) / 3600;
+}
+
+/**
+ * Hours counted from whatever the settings form currently holds, with no default padding, so the
+ * summary tracks the user's typing instead of sticking at the built-in eight-hour schedule.
+ */
+export function getFormDailyWorkHours(raw?: WorkIncomeInput | null): number {
+  let totalSeconds = 0;
+  for (const [start, end] of resolveFormPeriods(raw ?? {})) {
+    if (!isValidTime(start) || !isValidTime(end) || start === end) continue;
+    const startMinutes = timeToMinutes(start);
+    totalSeconds += (periodEndMinutes(startMinutes, timeToMinutes(end)) - startMinutes) * 60;
+  }
+  return totalSeconds / 3600;
+}
+
+export interface WorkIncomePreview {
+  dailyPay: number;
+  hourlyPay: number;
+  totalHours: number;
+}
+
+/** Live preview used by the settings form; invalid numbers simply read as zero. */
+export function getIncomePreview(raw?: WorkIncomeInput | null): WorkIncomePreview {
+  const source = raw ?? {};
+  const salary = typeof source.monthlySalary === 'number' && Number.isFinite(source.monthlySalary) && source.monthlySalary >= 0
+    ? source.monthlySalary
+    : 0;
+  const workDays = typeof source.monthlyWorkDays === 'number' && Number.isInteger(source.monthlyWorkDays) && source.monthlyWorkDays >= 1
+    ? source.monthlyWorkDays
+    : 1;
+  const dailyPay = salary / workDays;
+  const totalHours = getFormDailyWorkHours(source);
+  return {
+    dailyPay,
+    hourlyPay: totalHours > 0 ? dailyPay / totalHours : 0,
+    totalHours,
+  };
+}
+
+export type WorkIncomeValidationError = 'salary' | 'workDays' | 'time' | 'schedule' | null;
+
+export function getWorkIncomeValidationError(settings: WorkIncomeInput): WorkIncomeValidationError {
+  const salary = settings.monthlySalary;
+  if (typeof salary !== 'number' || !Number.isFinite(salary) || salary < 0 || salary > 1_000_000_000) {
     return 'salary';
   }
-  if (!Number.isInteger(settings.monthlyWorkDays) || settings.monthlyWorkDays < 1 || settings.monthlyWorkDays > 31) {
+  const workDays = settings.monthlyWorkDays;
+  if (typeof workDays !== 'number' || !Number.isInteger(workDays) || workDays < 1 || workDays > 31) {
     return 'workDays';
   }
-  if (!Number.isFinite(settings.dailyWorkHours) || settings.dailyWorkHours <= 0 || settings.dailyWorkHours > 24) {
-    return 'workHours';
+
+  let previousEnd = 0;
+  let activePeriods = 0;
+  for (const [index, name] of PERIOD_KEYS.entries()) {
+    const start = settings[`${name}StartTime`];
+    const end = settings[`${name}EndTime`];
+    if (!start && !end) continue;
+    if (!isValidTime(start) || !isValidTime(end) || start === end) return 'time';
+    if (index < PERIOD_KEYS.length - 1 && timeToMinutes(end) <= timeToMinutes(start)) return 'schedule';
+
+    const startMinutes = timeToMinutes(start);
+    const endMinutes = periodEndMinutes(startMinutes, timeToMinutes(end));
+    if (startMinutes < previousEnd) return 'schedule';
+    previousEnd = endMinutes;
+    activePeriods += 1;
   }
-  if (!isValidTime(settings.workStartTime) || !isValidTime(settings.workEndTime) || settings.workStartTime === settings.workEndTime) {
-    return 'time';
-  }
-  if (settings.dailyWorkHours > getShiftDurationHours(settings) + 1e-9) return 'schedule';
+  if (activePeriods === 0 || getDailyWorkSeconds(settings) <= 0) return 'schedule';
   return null;
 }
 
-export function normalizeWorkIncomeSettings(raw?: Partial<WorkIncomeSettings> | null): WorkIncomeSettings {
-  const merged: WorkIncomeSettings = {
-    enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : DEFAULT_WORK_INCOME_SETTINGS.enabled,
+export function normalizeWorkIncomeSettings(raw?: WorkIncomeInput | null): WorkIncomeSettings {
+  const source = raw ?? {};
+  const legacy = hasPeriodFieldInput(source) ? null : legacyPeriods(source);
+  const morning = legacy?.morning ?? normalizePeriod(source.morningStartTime, source.morningEndTime, '09:00', '12:00');
+  const afternoon = legacy?.afternoon ?? normalizePeriod(source.afternoonStartTime, source.afternoonEndTime, '13:00', '18:00');
+  const evening = legacy?.evening ?? normalizePeriod(source.eveningStartTime, source.eveningEndTime, '', '');
+  return {
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : DEFAULT_WORK_INCOME_SETTINGS.enabled,
     monthlySalary:
-      typeof raw?.monthlySalary === 'number' && Number.isFinite(raw.monthlySalary) && raw.monthlySalary >= 0 && raw.monthlySalary <= 1_000_000_000
-        ? raw.monthlySalary
+      typeof source.monthlySalary === 'number' && Number.isFinite(source.monthlySalary) && source.monthlySalary >= 0 && source.monthlySalary <= 1_000_000_000
+        ? source.monthlySalary
         : DEFAULT_WORK_INCOME_SETTINGS.monthlySalary,
     monthlyWorkDays:
-      typeof raw?.monthlyWorkDays === 'number' && Number.isInteger(raw.monthlyWorkDays) && raw.monthlyWorkDays >= 1 && raw.monthlyWorkDays <= 31
-        ? raw.monthlyWorkDays
+      typeof source.monthlyWorkDays === 'number' && Number.isInteger(source.monthlyWorkDays) && source.monthlyWorkDays >= 1 && source.monthlyWorkDays <= 31
+        ? source.monthlyWorkDays
         : DEFAULT_WORK_INCOME_SETTINGS.monthlyWorkDays,
-    dailyWorkHours:
-      typeof raw?.dailyWorkHours === 'number' && Number.isFinite(raw.dailyWorkHours) && raw.dailyWorkHours > 0 && raw.dailyWorkHours <= 24
-        ? raw.dailyWorkHours
-        : DEFAULT_WORK_INCOME_SETTINGS.dailyWorkHours,
-    workStartTime: isValidTime(raw?.workStartTime) ? raw.workStartTime : DEFAULT_WORK_INCOME_SETTINGS.workStartTime,
-    workEndTime: isValidTime(raw?.workEndTime) ? raw.workEndTime : DEFAULT_WORK_INCOME_SETTINGS.workEndTime,
+    morningStartTime: morning[0],
+    morningEndTime: morning[1],
+    afternoonStartTime: afternoon[0],
+    afternoonEndTime: afternoon[1],
+    eveningStartTime: evening[0],
+    eveningEndTime: evening[1],
   };
-  if (merged.workStartTime === merged.workEndTime) {
-    merged.workStartTime = DEFAULT_WORK_INCOME_SETTINGS.workStartTime;
-    merged.workEndTime = DEFAULT_WORK_INCOME_SETTINGS.workEndTime;
-  }
-  const shiftHours = getShiftDurationHours(merged);
-  merged.dailyWorkHours = Math.min(merged.dailyWorkHours, shiftHours || DEFAULT_WORK_INCOME_SETTINGS.dailyWorkHours);
-  return merged;
 }
 
-export function getWorkIncomeRates(raw?: Partial<WorkIncomeSettings> | null): WorkIncomeRates {
+export function getWorkIncomeRates(raw?: WorkIncomeInput | null): WorkIncomeRates {
   const settings = normalizeWorkIncomeSettings(raw);
   const dailyPay = settings.monthlySalary / settings.monthlyWorkDays;
-  const paidSeconds = settings.dailyWorkHours * 3600;
+  const paidSeconds = getDailyWorkSeconds(settings);
+  const totalHours = paidSeconds / 3600;
   return {
     dailyPay,
-    hourlyPay: dailyPay / settings.dailyWorkHours,
-    perSecondPay: dailyPay / paidSeconds,
+    hourlyPay: totalHours > 0 ? dailyPay / totalHours : 0,
+    perSecondPay: paidSeconds > 0 ? dailyPay / paidSeconds : 0,
   };
 }
 
-function localDateAt(now: Date, time: string): Date {
-  const [hours, minutes] = time.split(':').map(Number);
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
-}
-
-export function calculateWorkIncome(raw: Partial<WorkIncomeSettings> | null | undefined, now: Date = new Date()): WorkIncomeSnapshot {
+export function calculateWorkIncome(raw: WorkIncomeInput | null | undefined, now: Date = new Date()): WorkIncomeSnapshot {
   const settings = normalizeWorkIncomeSettings(raw);
   const rates = getWorkIncomeRates(settings);
   if (getWorkIncomeValidationError(settings)) {
     return { status: 'invalid', earned: 0, remainingSeconds: 0, rates };
   }
 
-  const start = localDateAt(now, settings.workStartTime);
-  let end = localDateAt(now, settings.workEndTime);
-  const crossesMidnight = end <= start;
-  if (crossesMidnight) {
-    if (now < end) start.setDate(start.getDate() - 1);
-    else end.setDate(end.getDate() + 1);
-  }
+  const periods = getWorkPeriods(settings);
+  const totalSeconds = getDailyWorkSeconds(settings);
+  const nowSeconds = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const firstStart = periods[0].startMinutes * 60;
+  const lastEnd = periods.at(-1)!.endMinutes * 60;
 
-  if (now < start) {
+  // Before the first period, only an overnight period still in progress belongs to this income view.
+  if (nowSeconds < firstStart) {
+    const overnight = periods.find((period) =>
+      period.endMinutes > 24 * 60
+      && nowSeconds >= period.startMinutes * 60 - 24 * 3600
+      && nowSeconds < period.endMinutes * 60 - 24 * 3600,
+    );
+    if (!overnight) {
+      return { status: 'before', earned: 0, remainingSeconds: totalSeconds, rates };
+    }
+    const elapsed = nowSeconds - (overnight.startMinutes - 24 * 60) * 60;
+    const leftInPeriod = (overnight.endMinutes - 24 * 60) * 60 - nowSeconds;
     return {
-      status: 'before',
-      earned: 0,
-      remainingSeconds: Math.max(0, Math.ceil((start.getTime() - now.getTime()) / 1000)),
+      status: 'working',
+      earned: Math.min(rates.dailyPay, rates.perSecondPay * elapsed),
+      remainingSeconds: Math.max(0, leftInPeriod),
       rates,
     };
   }
-  if (now >= end) {
-    return { status: 'after', earned: rates.dailyPay, remainingSeconds: 0, rates };
-  }
 
-  const elapsedSeconds = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 1000));
-  const paidSeconds = settings.dailyWorkHours * 3600;
-  const earned = Math.min(rates.dailyPay, rates.perSecondPay * Math.min(elapsedSeconds, paidSeconds));
+  let earnedSeconds = 0;
+  let remainingSeconds = 0;
+  for (const period of periods) {
+    const start = period.startMinutes * 60;
+    const end = period.endMinutes * 60;
+    if (nowSeconds > start) earnedSeconds += Math.max(0, Math.min(nowSeconds, end) - start);
+    if (nowSeconds < end) remainingSeconds += Math.max(0, end - Math.max(nowSeconds, start));
+  }
+  const earned = Math.min(rates.dailyPay, rates.perSecondPay * earnedSeconds);
   return {
-    status: 'working',
-    earned,
-    remainingSeconds: Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 1000)),
+    status: nowSeconds >= lastEnd ? 'after' : 'working',
+    earned: nowSeconds >= lastEnd ? rates.dailyPay : earned,
+    remainingSeconds: nowSeconds >= lastEnd ? 0 : remainingSeconds,
     rates,
   };
 }
@@ -221,7 +447,10 @@ export function pickPurchaseItem(
   const safeEarned = Number.isFinite(earned) ? Math.max(0, earned) : 0;
   const eligible = catalog.filter((item) => isPurchaseQuantityEligible(getPurchaseQuantity(safeEarned, item)));
   if (eligible.length === 0) return null;
-  const index = Math.min(eligible.length - 1, Math.max(0, Math.floor(random() * eligible.length)));
+  const index = Math.min(
+    eligible.length - 1,
+    Math.max(0, Math.floor(random() * eligible.length)),
+  );
   return eligible[index];
 }
 

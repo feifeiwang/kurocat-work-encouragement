@@ -321,27 +321,45 @@
                     <input class="income-input" id="income-work-days" name="monthlyWorkDays" type="number" min="1" max="31" step="1" inputmode="numeric" required />
                   </span>
                 </label>
-                <label class="income-field">
-                  <span class="income-field-label" data-i18n="menu.income_work_hours">每天工作小时</span>
-                  <span class="income-input-wrap">
-                    <input class="income-input" id="income-work-hours" name="dailyWorkHours" type="number" min="0.5" max="24" step="0.5" inputmode="decimal" required />
-                  </span>
-                </label>
-                <label class="income-field">
-                  <span class="income-field-label" data-i18n="menu.income_start_time">上班时间</span>
-                  <span class="income-input-wrap">
-                    <input class="income-input" id="income-start-time" name="workStartTime" type="time" step="60" required />
-                  </span>
-                </label>
-                <label class="income-field">
-                  <span class="income-field-label" data-i18n="menu.income_end_time">下班时间</span>
-                  <span class="income-input-wrap">
-                    <input class="income-input" id="income-end-time" name="workEndTime" type="time" step="60" required />
-                  </span>
-                </label>
+                <div class="income-field income-field-wide income-schedule">
+                  <span class="income-field-label" data-i18n="menu.income_periods">每日工作时段</span>
+                  <div class="income-period-row">
+                    <span class="income-period-name" data-i18n="menu.income_period_morning">上午</span>
+                    <label class="income-time-field">
+                      <span data-i18n="menu.income_start_time">开始</span>
+                      <input class="income-input income-time-input" id="income-morning-start-time" name="morningStartTime" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="09:00" />
+                    </label>
+                    <label class="income-time-field">
+                      <span data-i18n="menu.income_end_time">结束</span>
+                      <input class="income-input income-time-input" id="income-morning-end-time" name="morningEndTime" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="12:00" />
+                    </label>
+                  </div>
+                  <div class="income-period-row">
+                    <span class="income-period-name" data-i18n="menu.income_period_afternoon">下午</span>
+                    <label class="income-time-field">
+                      <span data-i18n="menu.income_start_time">开始</span>
+                      <input class="income-input income-time-input" id="income-afternoon-start-time" name="afternoonStartTime" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="13:00" />
+                    </label>
+                    <label class="income-time-field">
+                      <span data-i18n="menu.income_end_time">结束</span>
+                      <input class="income-input income-time-input" id="income-afternoon-end-time" name="afternoonEndTime" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="18:00" />
+                    </label>
+                  </div>
+                  <div class="income-period-row">
+                    <span class="income-period-name" data-i18n="menu.income_period_evening">晚上</span>
+                    <label class="income-time-field">
+                      <span data-i18n="menu.income_start_time">开始</span>
+                      <input class="income-input income-time-input" id="income-evening-start-time" name="eveningStartTime" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="19:00" />
+                    </label>
+                    <label class="income-time-field">
+                      <span data-i18n="menu.income_end_time">结束</span>
+                      <input class="income-input income-time-input" id="income-evening-end-time" name="eveningEndTime" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="21:00" />
+                    </label>
+                  </div>
+                </div>
               </div>
               <div class="income-summary" id="income-summary"></div>
-              <div class="income-form-hint" id="income-form-hint" data-i18n="menu.income_hint">日收入封顶为月薪 ÷ 工作天数；工时按秒累计，支持跨夜班。</div>
+              <div class="income-form-hint" id="income-form-hint" data-i18n="menu.income_hint">时段留空表示不工作；总工时与时薪自动计算，晚间支持跨夜。</div>
             </form>
           </section>
         </div>

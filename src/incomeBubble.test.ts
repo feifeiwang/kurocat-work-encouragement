@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getIncomeBubbleBottom, getIncomeBubbleTheme } from './incomeBubble.js';
+import {
+  INCOME_BUBBLE_CANVAS_WIDTH,
+  getIncomeBubbleCanvasHeight,
+  getIncomeBubbleCanvasLayout,
+} from './incomeBubbleCanvas.js';
 
 test('bubble position stays inside normal and minimum-size pet windows', () => {
   for (const [windowHeight, bubbleHeight] of [[440, 60], [100, 60], [88, 56], [660, 70]]) {
@@ -9,7 +14,21 @@ test('bubble position stays inside normal and minimum-size pet windows', () => {
     assert.ok(top >= 4, `top should be visible for ${windowHeight}px window`);
     assert.ok(bottom >= 4, `bottom should be visible for ${windowHeight}px window`);
   }
-  assert.ok(Math.abs(getIncomeBubbleBottom(440, 60) - 237.6) < 1e-9);
+  assert.ok(Math.abs(getIncomeBubbleBottom(440, 60) - 376) < 1e-9);
+});
+
+test('canvas bubble is narrow and stays inside the Windows 7 presenter window', () => {
+  assert.equal(INCOME_BUBBLE_CANVAS_WIDTH, 138);
+  assert.equal(getIncomeBubbleCanvasHeight(true), 51);
+  for (const [width, height] of [[260, 410], [420, 440], [100, 88]]) {
+    for (const hasPurchase of [false, true]) {
+      const layout = getIncomeBubbleCanvasLayout(width, height, hasPurchase);
+      assert.ok(layout.left >= 4);
+      assert.ok(layout.top >= 4);
+      assert.ok(layout.left + layout.width <= width - 4 + 1e-9);
+      assert.ok(layout.top + layout.height <= height - 4 + 1e-9);
+    }
+  }
 });
 
 test('bubble palette follows black, ragdoll, fish and custom cats', () => {
