@@ -3,7 +3,7 @@
   Builds the Windows 7 / 8 / 8.1 compatible KuroCatWork executable and (optionally) the
   green portable package that such systems actually need.
 .DESCRIPTION
-  A Tauri exe is not enough on Windows 7. Three separate things have to line up:
+  A Tauri exe is not enough on Windows 7. Four separate things have to line up:
 
     1. Link time: windows-sys / the windows crate resolve CoTaskMemAlloc, CoTaskMemFree and
        CoCreateFreeThreadedMarshaler against combase.dll, and combase.dll does not exist on
@@ -19,19 +19,23 @@
        Visual C++ 2015-2022 redistributable), because the exe imports api-ms-win-crt-*.
     4. Toolchain baseline: since 1.78 the Rust standard library assumes a Windows 8 baseline, so a
        modern rustc emits hard imports for api-ms-win-core-synch-l1-2-0 (WaitOnAddress,
-       WakeByAddressSingle, WakeByAddressAll) and kernel32!GetSystemTimePreciseAsFileTime. Neither
-       exists on Windows 7, and the shims in src-tauri/win7 cannot cover them. Either link the
-       community thunks with -YYThunksObj (https://github.com/Chuyu-Team/YY-Thunks - the object that
-       the KUROCAT_YY_THUNKS_OBJ hook in build.rs expects) or build this flavor with rustc 1.77.2,
-       the last release whose std still loads on Windows 7. For reference, the exe inside upstream's
-       KuroCat-v5.1.3-win7-x64-portable.zip links msvcrt.dll and imports none of them.
+       WakeByAddressSingle, WakeByAddressAll), kernel32!GetSystemTimePreciseAsFileTime and
+       kernel32!SleepConditionVariableSRW. None of them exist on Windows 7 and the shims in
+       src-tauri/win7 cannot cover them, so link the community thunks with -YYThunksObj
+       (https://github.com/Chuyu-Team/YY-Thunks, objs/x64/YY_Thunks_for_Win7.obj inside
+       YY-Thunks-Objs.zip - this is the object the KUROCAT_YY_THUNKS_OBJ hook in build.rs expects).
+       Falling back to rustc 1.77.2 would also work in theory, but this Cargo.lock resolves tauri
+       2.12.7 / tauri-runtime-wry 2.12.5, which declare rust-version 1.90, so cargo refuses them on
+       1.77.2. For reference, the exe inside upstream's KuroCat-v5.1.3-win7-x64-portable.zip links
+       msvcrt.dll, has no WaitOnAddress or GetSystemTimePreciseAsFileTime import, and reports
+       "6.01 subsystem version" in its PE header - i.e. somebody did exactly this upstream.
 
   This script performs 1, verifies 1, 3 and 4 from the import table, and assembles 2 when a
   WebView2 fixed-version folder is supplied with -WebView2Source.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1
   powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1 -WebView2Source D:\webview2\109\x64
-  powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1 -YYThunksObj D:\YY-Thunks\obj\x64\Win7\x64\Win7\YY_Thunks_for_Win7.obj
+  powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1 -YYThunksObj D:\YY-Thunks\objs\x64\YY_Thunks_for_Win7.obj
 #>
 param(
   # Folder (or .zip) that contains the fixed-version WebView2 Runtime, i.e. msedgewebview2.exe
@@ -97,8 +101,8 @@ if ($YYThunksObj) {
   if (-not (Test-Path $YYThunksObj)) { throw "-YYThunksObj points at nothing: $YYThunksObj" }
   $env:KUROCAT_YY_THUNKS_OBJ = (Resolve-Path $YYThunksObj).Path
   Write-Host "    thunks: $env:KUROCAT_YY_THUNKS_OBJ (build.rs also emits /SUBSYSTEM:WINDOWS,6.01)"
-  Write-Host "    if the linker reports duplicate symbols, YY-Thunks already forwards an import that"
-  Write-Host "    win8_import_thunks.obj defines - delete src-tauri\win7\win8_import_thunks.obj and rebuild."
+  Write-Host "    build.rs skips win8_import_thunks.obj in this mode, because YY-Thunks already"
+  Write-Host "    forwards ProcessPrng and RoOriginateErrorW and link.exe rejects the duplicate."
 }
 Push-Location $SrcTauri
 try {
@@ -129,12 +133,15 @@ if ($MissingOnWin7) {
   $Problems += "time unless the machine is fully patched - link win8_import_thunks.obj to remove them."
 }
 
-# Symbol level check: Windows 7 has ole32/kernel32 itself, it simply lacks the newer entry points.
-# SleepConditionVariableSRW, SetThreadStackGuarantee and CreateWaitableTimerExW are also imported by
-# upstream's own win7 exe, so only the four below are treated as blocking for our build.
-$Win8Symbols = @("WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll", "GetSystemTimePreciseAsFileTime")
-$FoundSymbols = @($ImportLines | ForEach-Object { $_.Trim() } |
-  Where-Object { $Win8Symbols -contains ($_ -replace '^\s*[0-9A-Fa-f]+\s+', '') })
+# Symbol level check: Windows 7 ships kernel32/ole32 itself, it simply lacks the newer entry points.
+# Microsoft documents WaitOnAddress / WakeByAddress* and GetSystemTimePreciseAsFileTime as
+# "Minimum supported client: Windows 8", so those four really do break loading on NT 6.1. The other
+# modern-looking imports in this binary (SleepConditionVariableSRW, SetThreadStackGuarantee,
+# CreateWaitableTimerExW) are all documented as Vista era and are harmless on Windows 7.
+$Win8Symbols = @("WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll",
+  "GetSystemTimePreciseAsFileTime")
+$FoundSymbols = @($ImportLines | ForEach-Object { (($_ -replace '^\s*[0-9A-Fa-f]+\s+', '') -replace '\s+$', '') } |
+  Where-Object { $Win8Symbols -contains $_ })
 if ($FoundSymbols) {
   $Problems += "Windows 8+ entry points are still hard imports: $($FoundSymbols -join ', '). A load-time"
   $Problems += "failure on Windows 7 is expected. Rebuild with -YYThunksObj <YY_Thunks_for_Win7.obj>, or"
