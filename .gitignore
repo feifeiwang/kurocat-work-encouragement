@@ -4,6 +4,8 @@ dist/
 dist-web/
 src-tauri/target/
 src-tauri/target-win7/
+src-tauri/win7/*.obj
+dist-win7/
 *.exe
 *.msi
 *.log

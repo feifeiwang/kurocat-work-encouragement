@@ -67,15 +67,63 @@ npm run tauri dev
 npm run tauri build
 ```
 
-仅编译 Windows 7/8 ULW 兼容版可执行文件：
+### 兼容版与普通版为什么一样大
 
-```bash
-npm run build
-cd src-tauri
-cargo build --release --features win7
+两个 exe 只差几百字节，这是正常的：ULW 兼容渲染（`src-tauri/src/win7_layered.rs`）在每个 Windows 构建里都会编译进去，程序启动时用 `ntdll!RtlGetVersion` 读真实版本，只要低于 NT 10（也就是 Windows 7 / 8 / 8.1）就自动启用；前端资源同样已打进 exe，`win7` 这个 Cargo feature 只是额外打开 `tauri/custom-protocol`。
+
+Windows 7 上真正缺的不是 exe，而是它外面的几样东西：**链接期的 COM 垫片**、**运行期的 WebView2 109**，外加 **Rust 工具链自带的 Windows 8 API 基线**（见下面第 4 条）。上游发布的 `KuroCat-v5.1.3-win7-x64-portable.zip` 有 187,971,195 字节（179.3 MB），Win10/11 安装包只有 2,516,711 字节（2.4 MB）。把这 91 个文件解压开来是 387,864,771 字节，其中 `KuroCat.exe` 本身只有 5,156,864 字节——和上面两个 exe 一样大，其余全是随包的 `WebView2Runtime` 固定版本运行时（单一个 `msedge.dll` 就占 240,089,032 字节）。绿包里那份 Win7 说明原文也是这么交代的：
+
+> 系统要求：Windows 7 SP1 64 位（x64）。已内置微软官方最后一版支持 Win7 的 WebView2 109.0.1518.78 离线内核，无需联网安装，不会报 `PackageIdFromFullName` 错误。请先把压缩包**全部解压**，保持 `KuroCat.exe` 与 `WebView2Runtime` 在同一目录，再直接双击运行。
+
+也就是说：体积差异发生在 exe 之外，普通版和兼容版一样大恰恰是正确的。
+
+### 打 Windows 7 / 8 / 8.1 兼容版
+
+推荐用脚本，它会依次编译垫片、带 `--features win7` 链接、用 `dumpbin` 校验导入表，并组装绿包：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1
+# 想把 WebView2 固定版本运行时一起打包（约 180 MB）时：
+powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1 -WebView2Source D:\webview2\109\x64
 ```
 
-兼容版产物为 `src-tauri/target/release/KuroCatWork.exe`。程序会根据实际系统版本自动启用 ULW 兼容渲染；也可用环境变量 `KUROCAT_WIN7_ULW=1` 强制开启以便验证。安装包产物位于 `src-tauri/target/release/bundle/`。
+手工做就是 `npm run build` → `cd src-tauri` → `cargo build --release --features win7`，产物在 `src-tauri/target/release/KuroCatWork.exe`（安装包产物在 `src-tauri/target/release/bundle/`）。四个前提：
+
+1. **必须把链接期垫片打进去。** `src-tauri/win7/` 下有两个源文件：
+   - `combase_ole32_shim.c`：Windows 8 起 `CoTaskMemAlloc`、`CoTaskMemFree`、`CoCreateFreeThreadedMarshaler` 从 `ole32.dll` 搬到了 `combase.dll`，而 Windows 7 根本没有 `combase.dll`，未打垫片的 exe 双击即报"找不到 combase.dll"。
+   - `win8_import_thunks.c`：把 `bcryptprimitives!ProcessPrng` 与 `api-ms-win-core-winrt-error!RoOriginateErrorW` 改成运行时按需解析，分别回落到 `advapi32!SystemFunction036`（RtlGenRandom）和直接返回 `FALSE`，这样未打全补丁的 Win7 也能加载。
+
+   两者用 `cl /nologo /c /O2 /GS- /Zl xxx.c` 编译成 obj 放在同目录，`build.rs` 会自动找到并链接；缺哪个就发 `cargo:warning`。这里还修了一个 fork 才有的坑：`build.rs` 原先把链接参数发给上游的 bin 名 `KuroCat`，而本 fork 的可执行文件叫 `KuroCatWork`，cargo 直接忽略，所以垫片从未生效。32 位另需 `ml /c /coff /safeseh combase_ole32_shim_x86.asm`。
+
+2. **需要 WebView2 Runtime 109。** [微软说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/)：109 是支持 Windows 7/8/8.1 的最后一个 WebView2 Runtime，110.0.1519.0 及以后不再支持这些系统（在老系统上装新版会直接失败，常见报错是 `KERNEL32.dll` 中找不到 `GetProcessMitigationPolicy`）。两种做法：目标机装 109.0.1518.x；或把固定版本运行时目录命名为 `WebView2Runtime`（或 `WebView2`）放在 exe 同级——`win_configure_local_webview2_runtime()` 启动时会认出该目录，免安装、可离线。只要认出了同级运行时、或者这个 exe 是带 `win7` feature 编的，数据目录就会隔离到 `%LOCALAPPDATA%\KuroCat\EBWebView-Win7`，不会和系统里新版 WebView2 的 profile 串台。现成的 `WebView2Runtime` 目录可以直接取上游官方 `KuroCat-v5.1.3-win7-x64-portable.zip` 里那份（内含 109.0.1518.78）。
+
+3. **需要 SP1 和 UCRT。** 产物导入 `api-ms-win-crt-*`，因此 Windows 7 必须是 SP1，并装有通用 C 运行库（[KB2999226 或 KB3118401](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)，或任一 VC++ 2015–2022 运行库）。上游的 win7 exe 走的是另一条路：它导入 `msvcrt.dll` 而不是 UCRT api-set，所以不挑这个补丁。
+
+4. **需要把 Rust std 的 Windows 8 基线补回来。** 这一条比前三条更容易踩，而且不是本 fork 的代码问题：自 [rust-lang/compiler-team#651](https://github.com/rust-lang/compiler-team/issues/651) 之后，Tier 1 的 Windows 目标允许假定 Windows 8 以上基线，**1.77.2 是 std 仍能在 Windows 7 上加载的最后一个版本**。用本机 rustc 1.100 编出来的 exe，哪怕垫片全部链接成功，导入表里依然有 4 个 Windows 7 上不存在的入口：
+
+   ```text
+   api-ms-win-core-synch-l1-2-0.dll   WaitOnAddress / WakeByAddressSingle / WakeByAddressAll
+   kernel32.dll                       GetSystemTimePreciseAsFileTime
+   ```
+
+   这些是 **链接期硬导入**，进程在 `main()` 之前就被加载器判死；`WaitOnAddress` 尤其绕不开，它来自 std 自己的 park 实现（用一个只 `HashMap` + `println` 的最小 rustc 程序对照即可复现）。两条出路：
+
+   - 链接 [YY-Thunks](https://github.com/Chuyu-Team/YY-Thunks) 的 `YY_Thunks_for_Win7` 对象——`build.rs` 里那个看起来莫名其妙的 `KUROCAT_YY_THUNKS_OBJ` 环境变量正是给它准备的，传入后脚本还会顺带链接 `/SUBSYSTEM:WINDOWS,6.01`：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File scripts\build-win7.ps1 -YYThunksObj D:\YY-Thunks\obj\x64\Win7\YY_Thunks_for_Win7.obj
+     ```
+   - 或者给 win7 flavor 单独装老工具链：`rustup toolchain install 1.77.2` + `cargo +1.77.2 build --release --features win7`。但这条路对本仓库当前状态走不通：`Cargo.lock` 解析到的是 tauri 2.12.7 / tauri-runtime-wry 2.12.5，`rust-version = "1.90"`，wry 0.57.3 也要 1.85，1.77.2 直接被 cargo 拒编；上游的 win7 包应是更早的工具链（配合 GNU 目标的 `msvcrt`）产物。真要回退就得连 tauri 一起降级，代价远大于第一条。
+
+校验导入表，输出里不应再出现 `combase.dll`、`bcryptprimitives.dll` 和 `api-ms-win-core-winrt-*`：
+
+```powershell
+dumpbin /nologo /imports src-tauri\target\release\KuroCatWork.exe | findstr /i ".dll"
+dumpbin /nologo /imports src-tauri\target\release\KuroCatWork.exe | findstr /i "WaitOnAddress WakeByAddress GetSystemTimePreciseAsFileTime"
+```
+
+第二条命令必须没有输出，否则这台机器上的 Windows 7 仍然打不开它。顺带一个观察：上游随包的 `KuroCat.exe` 虽然没有上面这些导入，却直接按名字导入了 Windows 8 才有的 `kernel32!SleepConditionVariableSRW`（`SetThreadStackGuarantee`、`CreateWaitableTimerExW` 是 Vista 起就有的，不影响）——所以“官方 win7 包一定能在 Win7 上跑”这件事也不能想当然，最终以真机为准。
+
+本机没有真实 Windows 7 时，可用环境变量 `KUROCAT_WIN7_ULW=1` 在 Win10/11 上强制走 ULW 路径，验证透明帧与打工鼓励气泡的绘制。实测做法：把 `APPDATA`/`LOCALAPPDATA` 指到临时目录再带 `KUROCAT_WIN7_ULW=1` 启动 win7 版，进程正常存活、窗口与 WebView2 子进程齐全，并在临时 `%LOCALAPPDATA%\KuroCat\EBWebView-Win7` 下建立了数据目录——说明 ULW 分支和运行时隔离都生效；但“系统缺 API 导致加载失败”这类问题本机验证不了，仍需真机确认。本 fork 目前只提供 x64 兼容版，上游另有 win7-x86 包——若要 32 位，需要 `rustup target add i686-pc-windows-msvc` 并准备好 `ml.exe` 汇编出的 x86 垫片。
 
 ## 原项目
 
