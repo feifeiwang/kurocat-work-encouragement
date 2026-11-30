@@ -6,6 +6,7 @@ import {
   calculateWorkIncome,
   formatDuration,
   formatMoney,
+  formatQuantity,
   getDailyWorkHours,
   getDailyWorkSeconds,
   getFormDailyWorkHours,
@@ -105,9 +106,13 @@ test('invalid and missing settings are normalized safely', () => {
   assert.equal(getWorkIncomeRates({ ...DEFAULT_WORK_INCOME_SETTINGS, monthlySalary: 8800 }).hourlyPay, 50);
 });
 
-test('formatters keep four currency decimals and fractional purchases', () => {
+test('formatters keep four currency decimals and one-decimal purchases', () => {
   assert.equal(formatMoney(12.3), '¥12.3000');
   assert.equal(formatDuration(3661), '01:01:01');
+  assert.equal(formatQuantity(2.97774), '3.0');
+  assert.equal(formatQuantity(0.04), '0.0');
+  assert.equal(formatQuantity(1.25), '1.3');
+  assert.equal(formatQuantity(Number.NaN), '0.0');
   const bicycle = PURCHASE_CATALOG.find((item) => item.id === 'bicycle')!;
   assert.equal(getPurchaseQuantity(4, bicycle), 0.005);
 });

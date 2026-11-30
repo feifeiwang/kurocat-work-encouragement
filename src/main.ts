@@ -335,6 +335,7 @@ function renderWin7IncomeBubble(): void {
     rect.width,
     rect.height,
     Boolean(incomeBubbleContent.purchase),
+    engine.getIncomeBubbleAnchorCss() ?? undefined,
   );
   ctx.save();
   ctx.scale(canvas.width / rect.width, canvas.height / rect.height);

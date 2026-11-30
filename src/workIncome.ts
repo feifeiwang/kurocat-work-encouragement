@@ -430,9 +430,10 @@ export function formatMoney(amount: number, locale = 'zh-CN'): string {
 }
 
 export function formatQuantity(quantity: number, locale = 'zh-CN'): string {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(
-    Number.isFinite(quantity) && quantity > 0 ? quantity : 0,
-  );
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
 }
 
 export function isPurchaseQuantityEligible(quantity: number): boolean {

@@ -26,6 +26,7 @@ export function getIncomeBubbleCanvasLayout(
   windowWidth: number,
   windowHeight: number,
   hasPurchase: boolean,
+  catHeadAnchor?: { x: number; y: number },
 ): IncomeBubbleCanvasLayout {
   const gap = 4;
   const safeWidth = Math.max(1, windowWidth);
@@ -33,10 +34,19 @@ export function getIncomeBubbleCanvasLayout(
   const width = Math.max(1, Math.min(INCOME_BUBBLE_CANVAS_WIDTH, safeWidth - gap * 2));
   const naturalHeight = getIncomeBubbleCanvasHeight(hasPurchase);
   const height = Math.max(1, Math.min(naturalHeight, safeHeight - gap * 2));
-  const bottom = getIncomeBubbleBottom(safeHeight, height);
+  const maxLeft = Math.max(gap, safeWidth - width - gap);
+  const maxTop = Math.max(gap, safeHeight - height - gap);
+  const left = catHeadAnchor
+    ? Math.max(gap, Math.min(catHeadAnchor.x - width / 2, maxLeft))
+    : Math.max(gap, (safeWidth - width) / 2);
+  // The arrow extends 5px below the bubble; leave a few pixels of air above
+  // the cat's ears instead of pinning the bubble to the window's top edge.
+  const top = catHeadAnchor
+    ? Math.max(gap, Math.min(catHeadAnchor.y - height - 8, maxTop))
+    : Math.max(gap, safeHeight - getIncomeBubbleBottom(safeHeight, height) - height);
   return {
-    left: Math.max(gap, (safeWidth - width) / 2),
-    top: Math.max(gap, safeHeight - bottom - height),
+    left,
+    top,
     width,
     height,
   };
@@ -134,7 +144,8 @@ export function drawIncomeBubbleCanvas(
   ctx.textAlign = 'left';
 
   ctx.fillStyle = theme.muted;
-  fitText(ctx, content.earnedLabel, INCOME_BUBBLE_CANVAS_LABEL_WIDTH, 9, 500);
+  const earnedLabelSize = fitText(ctx, content.earnedLabel, INCOME_BUBBLE_CANVAS_LABEL_WIDTH, 9.5, 500);
+  ctx.font = `500 ${earnedLabelSize}px "Segoe UI", "Microsoft YaHei", sans-serif`;
   ctx.fillText(ellipsize(ctx, content.earnedLabel, INCOME_BUBBLE_CANVAS_LABEL_WIDTH), labelX, top + 18);
 
   ctx.fillStyle = theme.text;
@@ -155,14 +166,14 @@ export function drawIncomeBubbleCanvas(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = theme.muted;
-    fitText(ctx, content.purchaseLabel, INCOME_BUBBLE_CANVAS_LABEL_WIDTH, 9, 500);
-    ctx.font = '500 9px "Segoe UI", "Microsoft YaHei", sans-serif';
+    const purchaseLabelSize = fitText(ctx, content.purchaseLabel, INCOME_BUBBLE_CANVAS_LABEL_WIDTH, 9.5, 500);
+    ctx.font = `500 ${purchaseLabelSize}px "Segoe UI", "Microsoft YaHei", sans-serif`;
     ctx.fillText(ellipsize(ctx, content.purchaseLabel, INCOME_BUBBLE_CANVAS_LABEL_WIDTH), labelX, top + 43);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = theme.accent;
-    const purchaseSize = fitText(ctx, content.purchase, valueWidth, 10.5, 650);
-    ctx.font = `650 ${purchaseSize}px "Segoe UI", "Microsoft YaHei", sans-serif`;
+    const purchaseSize = fitText(ctx, content.purchase, valueWidth, 12, 750);
+    ctx.font = `750 ${purchaseSize}px "Segoe UI", "Microsoft YaHei", sans-serif`;
     ctx.fillText(ellipsize(ctx, content.purchase, valueWidth), valueRight, top + 43);
   }
   ctx.restore();

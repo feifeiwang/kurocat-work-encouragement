@@ -31,6 +31,20 @@ test('canvas bubble is narrow and stays inside the Windows 7 presenter window', 
   }
 });
 
+test('canvas bubble follows the shrunken cat instead of the minimum Win7 window top', () => {
+  // A 20%-scale cat in the fixed 260x410 ULW window sits near the bottom-right.
+  const layout = getIncomeBubbleCanvasLayout(260, 410, true, { x: 215.2, y: 338.4 });
+  assert.ok(layout.top > 250, `bubble should sit just above the cat, got top=${layout.top}`);
+  assert.ok(layout.left > 100, `bubble should move toward the cat, got left=${layout.left}`);
+  assert.ok(Math.abs(layout.top + layout.height + 5 - 338.4 + 3) < 1e-9);
+  assert.ok(layout.left >= 4 && layout.left + layout.width <= 256);
+  assert.ok(layout.top >= 4 && layout.top + layout.height <= 406);
+
+  const clamped = getIncomeBubbleCanvasLayout(260, 410, true, { x: 5, y: 5 });
+  assert.equal(clamped.left, 4);
+  assert.equal(clamped.top, 4);
+});
+
 test('bubble palette follows black, ragdoll, fish and custom cats', () => {
   const black = getIncomeBubbleTheme({ id: 'black', furColor: '#141314', accentColor: '#d2f244', accentSideColor: '#8cb014' });
   const ragdoll = getIncomeBubbleTheme({ id: 'ragdoll', furColor: '#fbf9f3', accentColor: '#7ac7ff', accentSideColor: '#4690d8' });

@@ -674,6 +674,11 @@ export class KuroCatEngine {
     };
   }
 
+  /** Cat head anchor in visible viewport CSS pixels, including scale and peek movement. */
+  public getIncomeBubbleAnchorCss(): { x: number; y: number } | null {
+    return this.logicalToCssPoint(this.catCenterX, this.catTopY);
+  }
+
   public getCatHitZonesLogical(): {
     nose: { x: number; y: number; rx: number; ry: number };
     chin: { x: number; y: number; rx: number; ry: number };
