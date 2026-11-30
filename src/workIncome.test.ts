@@ -118,8 +118,8 @@ test('formatters keep four currency decimals and one-decimal purchases', () => {
 });
 
 test('random catalogue handles both boundaries', () => {
-  assert.equal(pickPurchaseItem(10, () => 0)?.id, PURCHASE_CATALOG[0].id);
-  assert.equal(pickPurchaseItem(10, () => 0.999999)?.id, PURCHASE_CATALOG.at(-1)!.id);
+  assert.equal(pickPurchaseItem(100, () => 0)?.id, PURCHASE_CATALOG[0].id);
+  assert.equal(pickPurchaseItem(100, () => 0.999999)?.id, PURCHASE_CATALOG.at(-1)!.id);
 });
 
 test('random catalogue excludes quantities below 0.2 and above 8', () => {
@@ -137,15 +137,47 @@ test('random catalogue excludes quantities below 0.2 and above 8', () => {
   assert.equal(pickPurchaseItem(80.01, () => 0, [catalog[1]]), null);
 });
 
-test('catalogue includes gadgets, practical items and monthly memberships', () => {
+test('catalogue includes the customised purchases and excludes removed memberships', () => {
   const ids = new Set(PURCHASE_CATALOG.map((item) => item.id));
   for (const id of [
     'lamp', 'crab', 'phone', 'printer', 'keyboard_mouse',
     'video_month', 'music_month', 'cloud_month', 'ai_month',
     'hotpot', 'power_bank', 'monitor', 'laptop', 'desk_chair',
-    'gym_month', 'ebook_month', 'design_month', 'translate_month',
+    'gym_month', 'oriental_leaf_tea', 'xiaomi_band', 'rice_bag',
+    'iphone', 'gasoline', 'electric_toothbrush', 'tea_leaf', 'potato_chips',
   ]) {
     assert.ok(ids.has(id), `missing catalogue item: ${id}`);
+  }
+  for (const id of ['ebook_month', 'design_month', 'translate_month']) {
+    assert.ok(!ids.has(id), `removed catalogue item is still present: ${id}`);
+  }
+
+  const expectedPrices: Record<string, number> = {
+    fried_chicken: 39,
+    milk_tea: 12,
+    oriental_leaf_tea: 5,
+    gasoline: 400,
+    lamp: 140,
+    crab: 39,
+    phone: 2999,
+    iphone: 6999,
+    xiaomi_band: 199,
+    electric_toothbrush: 199,
+    ai_month: 140,
+    hotpot: 180,
+    ice_cream: 9,
+    fruit: 19,
+    rice_bag: 29.9,
+    potato_chips: 9.9,
+    tea_leaf: 499,
+    laptop: 7999,
+    tablet: 2999,
+    desk: 599,
+    router: 199,
+    hard_drive: 699,
+  };
+  for (const [id, price] of Object.entries(expectedPrices)) {
+    assert.equal(PURCHASE_CATALOG.find((item) => item.id === id)?.price, price);
   }
 });
 
